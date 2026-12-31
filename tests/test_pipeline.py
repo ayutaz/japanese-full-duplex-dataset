@@ -1,3 +1,5 @@
+import random
+
 import pytest
 from fixtures import conversation
 
@@ -114,3 +116,122 @@ def test_identical_settings_are_not_retried(tmp_path):
     b = AlwaysBad()
     run(tmp_path, b, convs(1))
     assert b.calls == 1
+
+
+class SlowFirst(MockBackend):
+    """c0 の生成だけ 50 倍かかる、逐次投入型のバックエンド。"""
+
+    def __init__(self):
+        super().__init__()
+        self.waiting, self.tick, self.finished, self.peak = {}, 0, [], 0
+
+    def submit(self, key, prompt, params):
+        assert key not in self.waiting
+        slow = prompt.unit.conversation_id == "c0"
+        self.waiting[key] = (self.tick + (50 if slow else 1), prompt, params)
+        self.peak = max(self.peak, len(self.waiting))
+
+    def poll(self):
+        self.tick += 1
+        ready = [k for k, w in self.waiting.items() if w[0] <= self.tick]
+        out = []
+        for k in ready:
+            _, p, params = self.waiting.pop(k)
+            self.finished.append(p.unit.conversation_id)
+            out.append((k, self.generate([p], params)[0]))
+        return out
+
+
+def test_slow_conversation_does_not_hold_back_the_others(tmp_path):
+    b = SlowFirst()
+    r = run(tmp_path, b, convs(3))
+    assert len(r.done) == 3
+    first_slow = b.finished.index("c0")
+    assert {"c1", "c2"}.isdisjoint(b.finished[first_slow:])
+
+
+def test_streaming_gives_the_same_result_as_batches(tmp_path):
+    assert run(tmp_path / "a", SlowFirst(), convs(5)).done == run(tmp_path / "b", MockBackend(), convs(5)).done
+
+
+def test_active_conversations_are_limited_and_refilled(tmp_path):
+    b = SlowFirst()
+    assert len(run(tmp_path, b, convs(6), CFG.replace(max_active=2)).done) == 6
+    assert b.peak == 2
+
+
+def test_stop_saves_what_is_already_finished(tmp_path):
+    n = iter(range(1000))
+    r = run(tmp_path, MockBackend(), should_stop=lambda: next(n) >= 3)
+    assert r.pending
+    rest, whole = MockBackend(), MockBackend()
+    run(tmp_path, rest)
+    run(tmp_path / "x", whole)
+    assert 0 < rest.prompts < whole.prompts
+
+
+def test_longest_conversations_go_first():
+    cs = convs(3)
+    cs[1]["turns"][0]["text_en"] += " word" * 500
+    assert pipeline.schedule(cs)[0]["conversation_id"] == "c1"
+
+
+def test_quantized_run_is_not_mixed_with_full_precision():
+    assert CFG.config_hash != CFG.replace(precision="fp8").config_hash
+    assert CFG.config_hash == CFG.replace(max_active=7).config_hash
+
+
+class Shuffled(MockBackend):
+    """完了順がばらばらで、何も返さない回もある。"""
+
+    def __init__(self, seed=0):
+        super().__init__()
+        self.rng, self.waiting = random.Random(seed), {}
+
+    def submit(self, key, prompt, params):
+        assert key not in self.waiting
+        self.waiting[key] = (prompt, params)
+
+    def poll(self):
+        keys = [k for k in self.waiting if self.rng.random() < 0.3]
+        self.rng.shuffle(keys)
+        return [(k, self.generate([p], params)[0]) for k in keys for p, params in [self.waiting.pop(k)]]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_random_completion_order_with_stop_and_resume_matches_batches(tmp_path, seed):
+    want = run(tmp_path / "a", MockBackend(), convs(6)).done
+    n = iter(range(10**6))
+    half = Shuffled(seed)
+    first = run(tmp_path / "b", half, convs(6), should_stop=lambda: next(n) >= 8)
+    assert first.pending
+    rest = Shuffled(seed + 100)
+    second = run(tmp_path / "b", rest, convs(6))
+    whole = MockBackend()
+    run(tmp_path / "c", whole, convs(6))
+    assert second.done == want
+    assert half.prompts + rest.prompts == whole.prompts
+
+
+def test_units_in_flight_are_not_counted_as_finished(tmp_path):
+    n = iter(range(1000))
+    b = SlowFirst()
+    r = run(tmp_path, b, convs(3), should_stop=lambda: next(n) >= 2)
+    assert r.stats["units"] == len(b.finished)
+
+
+class DerailsWithHistory(MockBackend):
+    """文脈の対訳があると、訳の後に書き続けるモデル。"""
+
+    def generate(self, prompts, params):
+        out = super().generate(prompts, params)
+        return [Generation(g.text, "newline", g.n_tokens) if p.n_history else g
+                for p, g in zip(prompts, out, strict=True)]
+
+
+def test_output_that_runs_on_is_retried_without_history(tmp_path):
+    r = run(tmp_path, DerailsWithHistory(), convs(1))
+    assert not r.quarantined
+    late = r.done["c0"]["turns"][-1]
+    assert late["provenance"]["n_history"] == 0 and late["provenance"]["attempts"] == 2
+    assert late["provenance"]["first_pass_flags"] == ["multiline"] and "multiline" not in late["quality_flags"]

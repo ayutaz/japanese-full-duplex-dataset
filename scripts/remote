@@ -1,11 +1,12 @@
-#!/usr/bin/env python3
-"""Mac から GPU サーバーを操作する。macOS 標準の Python 3.9 と ssh / tar だけで動く。
+#!/usr/bin/env -S uv run --no-project python
+"""Mac から GPU サーバーを操作する。uv が選ぶ Python（3.9 以上）と ssh / tar だけで動く。
 
 環境変数:
   JFD_HOST               ssh の Host 名（既定 cloudrift-jfd）
   JFD_REMOTE_ROOT        作業場所（既定 /mnt/jfd/work/japanese-full-duplex-dataset）
   JFD_REMOTE_DATA        データ置き場（既定 /mnt/jfd/data）
   JFD_REMOTE_HF_HOME     重みの置き場（既定 /mnt/jfd/hf）
+  JFD_REMOTE_PYTHON      サーバー側の Python（既定 python3。bootstrap の前は uv が無いため）
   JFD_ALLOW_EPHEMERAL=1  永続ボリュームなしで進める（VM 終了でデータは消える）
 """
 
@@ -130,7 +131,10 @@ def cmd_check(a) -> None:
 
 
 def prelude() -> str:
-    env = {"HF_HOME": HF, "HF_HUB_DISABLE_TELEMETRY": "1", "UV_PROJECT_ENVIRONMENT": f"{ROOT}/venv"}
+    env = {"HF_HOME": HF, "HF_HUB_DISABLE_TELEMETRY": "1", "UV_PROJECT_ENVIRONMENT": f"{ROOT}/venv",
+           "UV_PYTHON_PREFERENCE": "only-managed", "HF_XET_HIGH_PERFORMANCE": "1",
+           # FlashInfer の実行時コンパイルは OS 側の CUDA と版が合わないことがある
+           "VLLM_USE_FLASHINFER_SAMPLER": "0"}
     return ("set -e; " + " ".join(f"export {k}={q(v)};" for k, v in env.items())
             + f' export PATH={q(ROOT)}/venv/bin:"$HOME"/.local/bin:"$PATH"; snap=$(cat {q(ROOT)}/code/LATEST); '
             + f'cd {q(ROOT)}/code/"$snap"; ')

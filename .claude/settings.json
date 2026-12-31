@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py session-start",
+            "command": "uv run --frozen --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py session-start",
             "timeout": 130,
             "statusMessage": "環境と進捗を確認しています"
           }
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py guard",
+            "command": "uv run --frozen --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py guard || { echo 'guard を実行できないため止めました。uv とフックを確認してください' >&2; exit 2; }",
             "timeout": 30
           }
         ]
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py post-edit",
+            "command": "uv run --frozen --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py post-edit",
             "timeout": 40
           }
         ]
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py stop",
+            "command": "uv run --frozen --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/harness.py stop",
             "timeout": 180,
             "statusMessage": "lint とテストを実行しています"
           }

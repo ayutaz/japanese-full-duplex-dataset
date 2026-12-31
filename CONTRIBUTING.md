@@ -7,6 +7,7 @@ uv run pytest
 uv run python scripts/scan_secrets.py
 ```
 
+- Python は `uv run` で実行します（例: `uv run python scripts/scan_secrets.py`）。
 - ライブラリは `uv add` / `uv remove` で管理し、`pyproject.toml` の依存関係を手で編集しません。`uv.lock` も一緒にコミットします。
   - 実行時: `uv add <名前>` / 開発用: `uv add --dev <名前>`
   - GPU 用: `uv add --group gpu "<名前>==<版>; sys_platform == 'linux' and platform_machine == 'x86_64'"`

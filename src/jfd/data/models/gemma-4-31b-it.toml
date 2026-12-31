@@ -4,6 +4,8 @@ license = "Apache-2.0"
 adapter = "gemma"
 max_context = 4096
 weights_gb = 62.6
+# KV キャッシュは約 3.5 万トークン。会話を増やすと、次の発話の前に prefix cache が追い出されて遅くなる。
+max_active = 16
 chat_kwargs = { enable_thinking = false }
 
 # カードの推奨は対話向けの temperature=1.0。翻訳では再現性を優先して貪欲法にする。
@@ -16,6 +18,15 @@ top_p = 0.95
 top_k = 64
 
 [engine]
-gpu_memory_utilization = 0.92
-max_num_seqs = 256
+# 既定の FLASH_ATTN は RTX PRO 6000 とドライバ 580 で起動しない（2026-12-31 に確認）。
+attention_backend = "TRITON_ATTN"
+max_num_seqs = 32
+gpu_memory_utilization = 0.97
 limit_mm_per_prompt = { image = 0, audio = 0, video = 0 }
+
+# 公式の補助モデル（Apache-2.0）で続きを予測し、本体が確かめながら進める。量子化はしない。
+[engine.speculative_config]
+method = "mtp"
+model = "google/gemma-4-31B-it-assistant"
+revision = "627c5ec1458b9086b841a91e0512fd31fd2fbbf1"
+num_speculative_tokens = 3

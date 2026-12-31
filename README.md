@@ -9,7 +9,7 @@
 相づち・割り込み・ターン交替の研究に使える**英日対訳テキストデータセット**を作るためのプログラムです。
 JOSIE Labs とは無関係の非公式プロジェクトです。音声は扱いません。
 
-> **現在の状態**: 実装と CPU テストまで完了。GPU での翻訳・モデル比較・データ公開は未実施です。詳細は [docs/STATUS.md](docs/STATUS.md)。
+> **現在の状態**: 全 3,064 会話を Gemma 4 31B（量子化なし）で翻訳し、[tts-dataset/JOSIE-Live-Japanese-Text](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) で公開しました（ダウンロードは手動承認制）。詳細は [docs/STATUS.md](docs/STATUS.md)。
 
 ## 対象データ
 
@@ -95,7 +95,7 @@ Claude Code を使わなくても、すべての処理は上のコマンドだ�
 | いつ | 何が動くか |
 |---|---|
 | 起動時 | `uv sync --frozen`、前処理と GPU ジョブの状況表示 |
-| コマンドの前 | `pip install`、`.env` の表示、秘密情報を含むコミットなどを拒否。push・公開・VM 操作は確認 |
+| コマンドの前 | `pip install`、uv を通さない `python` の実行、`.env` の表示、秘密情報を含むコミットなどを拒否。push・公開・VM 操作は確認 |
 | 編集後・終了前 | ruff / コードが変わっていればテスト |
 | 作業に応じて | スキル `gpu-run`（GPU 実行）、`compare-models`（モデル比較）、`release-check`（公開前検査） |
 
@@ -103,7 +103,7 @@ Claude Code を使わなくても、すべての処理は上のコマンドだ�
 
 - [docs/schema.md](docs/schema.md) — 公開データの項目
 - [docs/licensing.md](docs/licensing.md) — 原典・モデル・コードの権利
-- [docs/comparison.md](docs/comparison.md) — モデル比較の方法と結果（未実施）
+- [docs/comparison.md](docs/comparison.md) — モデル比較の方法と結果
 - [docs/source-stats.json](docs/source-stats.json) — 原典の再集計結果
 - [CONTRIBUTING.md](CONTRIBUTING.md) / [CHANGELOG.md](CHANGELOG.md)
 

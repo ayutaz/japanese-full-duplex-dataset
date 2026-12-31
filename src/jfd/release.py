@@ -10,7 +10,8 @@ from pathlib import Path
 from jfd import __version__
 
 # docs/licensing.md で、出力の再配布と第三者による学習利用を確認できたモデルだけを載せる。
-APPROVED = {"ATH-MaaS/Qwen-MT-Lumen", "google/gemma-4-31B-it", "WPS-Qingqiu/Qingqiu-MT-9B"}
+APPROVED = {"ATH-MaaS/Qwen-MT-Lumen", "google/gemma-4-31B-it", "WPS-Qingqiu/Qingqiu-MT-9B",
+            "llm-jp/llm-jp-4.2-8b-thinking"}
 SOURCE = "https://huggingface.co/datasets/josie-labs/JOSIE-Live-0-Duplex-422H"
 CC = "https://creativecommons.org/licenses/by/4.0/"
 _SECRETS = {
@@ -63,8 +64,27 @@ def upload(folder: Path, repo: str, confirm: str, api) -> str:
     else:
         # 先に非公開で作り、アップロード後の検証が済んでから公開設定に変える。
         api.create_repo(repo, repo_type="dataset", private=True)
-    return api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(folder),
-                             commit_message=f"Release {__version__}").oid
+    oid = api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(folder),
+                            commit_message=f"Release {__version__}").oid
+    # 申請なしで取れる時間を作らないよう、手動承認を確かめてから公開する。
+    api.update_repo_settings(repo, repo_type="dataset", gated="manual")
+    disable_community(api, repo)
+    info = api.dataset_info(repo, files_metadata=True)
+    remote = {s.rfilename: s.size for s in info.siblings}
+    bad = [f["path"] for f in plan(folder) if remote.get(f["path"]) != f["size"]]
+    if bad or info.gated != "manual":
+        raise NotApproved(f"{repo} は非公開のままです。ファイルの不一致: {bad}、申請の設定: {info.gated}")
+    api.update_repo_settings(repo, repo_type="dataset", private=False)
+    return oid
+
+
+def disable_community(api, repo: str) -> None:
+    """Discussions と PR を無効にする。huggingface_hub の関数に無い設定なので、公式 API を直接呼ぶ。"""
+    from huggingface_hub import utils
+
+    r = utils.get_session().put(f"{api.endpoint}/api/datasets/{repo}/settings", headers=api._build_hf_headers(),
+                                json={"discussionsDisabled": True})
+    utils.hf_raise_for_status(r)
 
 
 FRONT = """---
@@ -92,13 +112,14 @@ def card(stats: dict, info: dict, lang: str) -> str:
     return JA.format(**v) if lang == "ja" else FRONT + EN.format(**v)
 
 
+REPO = "tts-dataset/JOSIE-Live-Japanese-Text"
 USAGE = """```python
 from datasets import load_dataset
 
-ds = load_dataset("ayousanz/JOSIE-Live-Japanese-Text", split="train")
+ds = load_dataset("REPO", split="train")
 for t in ds[0]["turns"]:
     print(t["speaker"], t["text_en"], "=>", t["text_ja"])
-```"""
+```""".replace("REPO", REPO)
 
 EN = """# JOSIE-Live Japanese Text (unofficial)
 
@@ -121,6 +142,10 @@ left out; look them up in the original by `conversation_id`.
 
 ## Translation models (conversations)
 {models}
+
+## Access
+The dataset is public, but downloading requires an access request that is approved manually. Log in with
+`hf auth login` after approval.
 
 ## Usage
 """ + USAGE.replace("{", "{{").replace("}", "}}") + """
@@ -156,6 +181,9 @@ JOSIE Labs とは無関係の非公式な派生版で、音声は含みません
 
 ## 翻訳モデル（会話数）
 {models}
+
+## 利用申請
+ページは公開していますが、ダウンロードには申請と手動の承認が必要です。承認後、`hf auth login` でログインして使います。
 
 ## 使い方
 """ + USAGE.replace("{", "{{").replace("}", "}}") + """

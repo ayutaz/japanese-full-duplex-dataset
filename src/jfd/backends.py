@@ -54,6 +54,11 @@ class MockBackend:
         return s + nums + neg + "".join(re.findall(r"⟦\d+⟧", p.masked_src)) + "。"
 
 
+def stop_strings(src: str) -> list[str] | None:
+    """1 行の原文の訳は 1 行。改行したら、訳ではないものを書き始めている。"""
+    return None if "\n" in src else ["\n"]
+
+
 class VllmBackend:
     """vLLM オフラインバッチ。Mac では import されない。"""
 
@@ -61,8 +66,32 @@ class VllmBackend:
         from vllm import LLM
 
         self.tokenizer = tokenizer
-        self.llm = LLM(model=model_path, max_model_len=max_context, dtype="bfloat16", enable_prefix_caching=True,
-                       **(engine or {}))
+        self.llm = LLM(model=model_path, max_model_len=max_context,
+                       **{"dtype": "bfloat16", "enable_prefix_caching": True, "disable_log_stats": False,
+                          **(engine or {})})
+
+    def submit(self, key: str, prompt: Prompt, params: dict) -> None:
+        from vllm import SamplingParams
+        from vllm.sampling_params import RequestOutputKind
+
+        sp = SamplingParams(max_tokens=prompt.max_tokens, output_kind=RequestOutputKind.FINAL_ONLY,
+                            stop=stop_strings(prompt.masked_src), **params)
+        self.llm.llm_engine.add_request(key, {"prompt_token_ids": prompt.token_ids}, sp)
+
+    def poll(self) -> list[tuple[str, Generation]]:
+        """1 ステップ進め、終わったものだけを返す。"""
+        return [(r.request_id, self._result(r)) for r in self.llm.llm_engine.step() if r.finished]
+
+    def metrics(self) -> dict:
+        """prefix cache、投機的デコード、退避回数の累計。"""
+        keep = ("prefix_cache", "spec_decode", "preemption")
+        return {m.name.removeprefix("vllm:"): m.value for m in self.llm.get_metrics()
+                if hasattr(m, "value") and any(k in m.name for k in keep)}
+
+    @staticmethod
+    def _result(r) -> Generation:
+        o = r.outputs[0]
+        return Generation(o.text, "newline" if o.stop_reason == "\n" else o.finish_reason, len(o.token_ids))
 
     def generate(self, prompts: list[Prompt], params: dict) -> list[Generation]:
         import torch
@@ -74,4 +103,4 @@ class VllmBackend:
                 [SamplingParams(max_tokens=p.max_tokens, **params) for p in prompts], use_tqdm=False)
         except torch.cuda.OutOfMemoryError as e:
             raise BackendOOM(str(e)) from e
-        return [Generation(r.outputs[0].text, r.outputs[0].finish_reason, len(r.outputs[0].token_ids)) for r in res]
+        return [self._result(r) for r in res]

@@ -50,3 +50,27 @@ def test_missing_placeholder_is_hard():
 def test_clean_strips_wrapping_quotes_only_when_source_has_none():
     assert checks.clean("Hi.", " 「やあ。」 ") == "やあ。"
     assert checks.clean('"Hi."', "「やあ。」") == "「やあ。」"
+
+
+def test_newline_stop_is_reported_as_multiline_not_truncated():
+    r = checks.check("Hello there.", "こんにちは。", finish_reason="newline")
+    assert r.flags == ["multiline"] and r.hard
+
+
+@pytest.mark.parametrize("src,out", [
+    ("It felt a bit heavy.", "少し 답답に感じます。"),
+    ("The best one.", "最高のもの искатьです。"),
+    ("Is that another version?", "それは別の改编なの？"),
+])
+def test_foreign_characters_mixed_into_japanese_are_retried(src, out):
+    r = checks.check(src, out)
+    assert r.flags == ["foreign"] and r.retry and not r.hard
+
+
+@pytest.mark.parametrize("src,out", [
+    ("The word 한국 means Korea.", "한국という語は韓国を指します。"),
+    ("The angle α — see H2O.", "角度α — H₂Oを見てください。"),
+    ("Mr. Takahashi ate dim sum.", "髙橋さんは飲茶と餃子を食べました。"),
+])
+def test_characters_from_source_or_normal_japanese_are_not_foreign(src, out):
+    assert "foreign" not in flags(src, out)

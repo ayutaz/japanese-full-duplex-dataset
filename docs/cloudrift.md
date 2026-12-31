@@ -55,6 +55,8 @@ export JFD_REMOTE_HF_HOME=/home/riftuser/jfd/hf
 
 ## 4. 実行
 
+`scripts/remote` は Mac 側では uv 経由で起動します（`uv` が必要）。サーバー側は、uv を入れる前から使うため既定の `python3` で動きます。
+
 ```bash
 scripts/remote check        # GPU・ディスク・マウント・書き込みの確認
 scripts/remote sync         # 許可リストのコードだけを送る（.env・.git・データは送らない）
@@ -87,3 +89,17 @@ VM を作り直した場合は、先に `scripts/remote sync`、`bootstrap`、`r
 
 - `.env`（CloudRift の API キー）は Mac だけに置き、送信しません。
 - Hugging Face への公開は、検証済みファイルを Mac に取得してから Mac の認証で行います。GPU 側に書き込みトークンを置きません。
+
+## Gemma 4 31B を量子化なしで速く動かす設定（2026-12-31 に実測）
+
+RTX PRO 6000 96GB × 1、vLLM 0.36.0、ドライバー 580 での値です。設定は `src/jfd/data/models/gemma-4-31b-it.toml` に入っています。
+
+| 設定 | 毎秒の単位数 | prefix cache の再利用 |
+|---|---:|---:|
+| 100 会話を同時に進める | 約 2.4（文脈が増えた後） | 9% |
+| 同時 16 会話 | 約 3.3 | 71% |
+| 同時 16 会話 + 公式の補助モデル（MTP、3 トークン先読み） | 5.8（100 会話の通し） | 69% |
+
+- KV キャッシュは約 3.5 万トークンしかなく、会話を増やすと次の発話の前にキャッシュが追い出される。
+- 短い計測は、文脈が短い出だしだけを測るので速く出る。見積もりには 100 会話の通しを使う。
+- 既定の FLASH_ATTN はドライバー 580 で起動しない。`attention_backend = "TRITON_ATTN"` と `VLLM_USE_FLASHINFER_SAMPLER=0` を使う。

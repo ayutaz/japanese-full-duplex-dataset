@@ -8,6 +8,7 @@
 | [Qwen-MT-Lumen](https://huggingface.co/ATH-MaaS/Qwen-MT-Lumen) | `3bf800fcf95d` | Apache-2.0 | 出力を制限する条項なし | 利用可 |
 | [Qingqiu-MT-9B](https://huggingface.co/WPS-Qingqiu/Qingqiu-MT-9B) | `82385ebe3238` | Apache-2.0（元の Qwen3.5-9B の表示も記載） | 同上 | 利用可 |
 | [gemma-4-31B-it](https://huggingface.co/google/gemma-4-31B-it) | `842da3794eaa` | Apache-2.0（[本文](https://ai.google.dev/gemma/docs/gemma_4_license)） | 同上 | 利用可 |
+| [llm-jp-4.2-8b-thinking](https://huggingface.co/llm-jp/llm-jp-4.2-8b-thinking) | `505077473272` | Apache-2.0（モデルカード。リポジトリに LICENSE ファイルはなし） | 同上 | 利用可 |
 | [plamo-3-translate-31b](https://huggingface.co/pfnet/plamo-3-translate-31b) | `cc92b5b3ba84` | PLaMo Community License | 第5条3項: 出力で学習したモデルは派生モデルとして同契約の対象。4項: 学習用に公開する場合はその旨の表示が必要 | **保留**。追加制限なしの CC BY 4.0 と両立しない |
 | Claude（Anthropic） | – | 規約 | [利用ポリシー](https://www.anthropic.com/legal/aup)（2026-12-08 発効）が事前承認のない出力の学習利用を禁止。[商用規約](https://www.anthropic.com/legal/commercial-terms) D.4 が競合モデルの学習と第三者によるその支援を禁止 | **承認が確認できるまで不使用** |
 
@@ -19,6 +20,8 @@
 原典の全 3,064 会話は、`generation_config` に生成モデルとして `anthropic/claude-haiku-5-5` を記録しています
 （ツール委任 1,379 件も同じ）。JOSIE Labs がどのような条件で生成し、CC BY 4.0 で公開したかは公開資料から確認できません。
 原典が Claude 製であることは、こちらが Claude で翻訳してよい根拠にはなりません。
+
+訳文の品質確認（モデル選びと問題の発見）には Claude Code を使います。訳文は作らず、採点や指摘は公開データにも学習データにも入れません。
 
 公開前に、この点を JOSIE Labs に問い合わせることを推奨します。Dataset Card には生成モデルの事実を記載します。
 

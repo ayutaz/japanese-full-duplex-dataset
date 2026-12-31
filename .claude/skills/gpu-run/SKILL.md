@@ -5,7 +5,7 @@ description: CloudRift などの GPU サーバーで翻訳ジョブを準備・�
 
 # GPU サーバーでの実行
 
-手順の詳細は `docs/cloudrift.md`。操作は必ず `scripts/remote` を使う。
+手順の詳細は `docs/cloudrift.md`。操作は必ず `scripts/remote` を使う（uv 経由で起動するので、`python3` を付けずそのまま実行する）。
 
 ## 始める前に
 1. `scripts/remote check` を実行する。`problems` が空でなければ進まない。

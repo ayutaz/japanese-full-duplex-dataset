@@ -80,3 +80,81 @@ def test_unapproved_model_blocks_release():
     with pytest.raises(release.NotApproved):
         release.check_rights(["claude-opus-5-6"])
     release.check_rights(["ATH-MaaS/Qwen-MT-Lumen"])
+
+
+def test_card_and_cli_share_the_publish_target():
+    from jfd import cli
+
+    assert release.REPO == "tts-dataset/JOSIE-Live-Japanese-Text"
+    assert f'load_dataset("{release.REPO}"' in release.USAGE
+    assert cli.parser().parse_args(["release", "--release", "r"]).repo == release.REPO
+
+
+class HubApi(FakeApi):
+    """公開設定の順番を記録する代役。"""
+
+    def __init__(self, files=(), gate_works=True, lose=None):
+        super().__init__(files)
+        self.gate_works, self.lose, self.gated, self.private = gate_works, lose, False, None
+
+    def create_repo(self, repo, repo_type, private):
+        self.private = private
+        self.calls.append(f"create private={private}")
+
+    def upload_folder(self, *, folder_path, **k):
+        self.calls.append("upload")
+        self.remote = {f["path"]: f["size"] for f in release.plan(folder_path) if f["path"] != self.lose}
+        return type("R", (), {"oid": "abc"})()
+
+    def dataset_info(self, repo, files_metadata=False):
+        sib = [type("S", (), {"rfilename": k, "size": v}) for k, v in self.remote.items()]
+        return type("I", (), {"siblings": sib, "gated": self.gated, "private": self.private})
+
+    def update_repo_settings(self, repo, *, repo_type, gated=None, private=None):
+        if gated is not None:
+            self.gated = gated if self.gate_works else False
+            self.calls.append(f"gated={gated}")
+        if private is not None:
+            self.private = private
+            self.calls.append(f"private={private}")
+
+
+@pytest.fixture
+def no_community(monkeypatch):
+    monkeypatch.setattr(release, "disable_community", lambda api, repo: api.calls.append(f"community off {repo}"))
+
+
+def test_release_is_gated_before_it_becomes_public(tmp_path, no_community):
+    (tmp_path / "a.txt").write_text("x")
+    api = HubApi()
+    assert release.upload(tmp_path, "me/data", confirm="me/data", api=api) == "abc"
+    assert api.calls == ["create private=True", "upload", "gated=manual", "community off me/data",
+                         "private=False"]
+
+
+@pytest.mark.parametrize("broken", [{"gate_works": False}, {"lose": "a.txt"}])
+def test_release_stays_private_when_the_gate_or_upload_is_not_confirmed(tmp_path, broken, no_community):
+    (tmp_path / "a.txt").write_text("x")
+    api = HubApi(**broken)
+    with pytest.raises(release.NotApproved, match="非公開のまま"):
+        release.upload(tmp_path, "me/data", confirm="me/data", api=api)
+    assert api.private is True
+
+
+def test_community_is_turned_off_through_the_settings_api(monkeypatch):
+    sent = []
+
+    class Session:
+        def put(self, url, headers, json):
+            sent.append((url, json))
+            return "response"
+
+    monkeypatch.setattr("huggingface_hub.utils.get_session", lambda: Session())
+    monkeypatch.setattr("huggingface_hub.utils.hf_raise_for_status", lambda r: sent.append(r))
+    api = type("A", (), {"endpoint": "https://hub", "_build_hf_headers": lambda self: {}})()
+    release.disable_community(api, "me/data")
+    assert sent == [("https://hub/api/datasets/me/data/settings", {"discussionsDisabled": True}), "response"]
+
+
+def test_card_says_access_needs_approval():
+    assert "approval" in release.EN and "承認" in release.JA

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -31,6 +32,19 @@ def _get(url: str, attempts: int = 5):
             if e.code not in (429, 500, 502, 503, 504) or i == attempts - 1:
                 raise
         except (urllib.error.URLError, TimeoutError):
+            if i == attempts - 1:
+                raise
+        time.sleep(2**i)
+    raise AssertionError("unreachable")
+
+
+def fetch_bytes(url: str, attempts: int = 5) -> bytes:
+    """本文の受信中に切れた場合も、最初から取り直す。"""
+    for i in range(attempts):
+        try:
+            with _get(url) as r:
+                return r.read()
+        except (TimeoutError, ConnectionError, http.client.IncompleteRead):
             if i == attempts - 1:
                 raise
         time.sleep(2**i)
@@ -95,8 +109,7 @@ def download_text(repo: str, revision: str, root: Path, workers: int = 16) -> di
     entries = select_text_files(list_tree(repo, revision))
 
     def fetch(path: str) -> bytes:
-        with _get(f"{HF}/datasets/{repo}/resolve/{revision}/{urllib.parse.quote(path)}") as r:
-            return r.read()
+        return fetch_bytes(f"{HF}/datasets/{repo}/resolve/{revision}/{urllib.parse.quote(path)}")
 
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)

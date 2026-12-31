@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -51,6 +52,75 @@ def test_ordinary_commands_pass_without_decision(cmd):
     assert decision(cmd) is None
 
 
+@pytest.mark.parametrize("cmd", [
+    "python3 x.py", "python -c 'print(1)'", "cd x && python3.12 x.py", "echo 1 | python3", "ls\npython3 x.py",
+    "PYTHONPATH=src A='b c' python3 x.py", "/usr/bin/python3 x.py", ".venv/bin/python x.py",
+    "python3 - <<'E'\nx = 1\nE",
+])
+def test_direct_python_is_denied_with_uv_run_as_the_alternative(cmd):
+    out = hook("guard", {"tool_name": "Bash", "tool_input": {"command": cmd}})["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny" and "uv run python" in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("cmd", [
+    "uv run python x.py", "uv run --no-project python x.py", "cd x && uv run --frozen python -m jfd.cli",
+    "ssh host 'python3 x.py'", "ssh host 'cd x && python3 x.py'", 'ssh host "cd \\"x\\"; python3 x.py"',
+    "ssh host sh <<'E'\npython3 x.py\nE", "which python3", "command -v python3", "echo 'a\npython3 b'",
+    "ls python/", "cat a.txt; ls /usr/bin/python3", "python-config --help",
+])
+def test_uv_run_quoted_and_lookup_uses_of_python_pass(cmd):
+    assert decision(cmd) is None
+
+
+def registered(event):
+    return json.loads((ROOT / ".claude" / "settings.json").read_text())["hooks"][event][0]["hooks"][0]["command"]
+
+
+def run_registered(event, payload, project, **env):
+    """settings.json に書いたコマンドそのものを、Claude Code と同じくシェルで動かす。"""
+    return subprocess.run(["/bin/sh", "-c", registered(event)], input=json.dumps(payload), capture_output=True,
+                          text=True, cwd="/", env={**os.environ, "CLAUDE_PROJECT_DIR": str(project), **env}, timeout=60)
+
+
+@pytest.fixture
+def fresh(tmp_path):
+    """clone した直後の、.venv が無い状態。パスの空白も確かめる。"""
+    d = tmp_path / "fresh clone"
+    (d / ".claude" / "hooks").mkdir(parents=True)
+    shutil.copy(HOOK, d / ".claude" / "hooks")
+    for f in ("pyproject.toml", "uv.lock"):
+        shutil.copy(ROOT / f, d)
+    return d
+
+
+def test_every_hook_runs_through_uv_without_syncing():
+    for event in ("SessionStart", "PreToolUse", "PostToolUse", "Stop"):
+        assert registered(event).startswith('uv run --frozen --no-sync --project "$CLAUDE_PROJECT_DIR" python ')
+
+
+def test_registered_guard_works_before_the_environment_exists(fresh):
+    r = run_registered("PreToolUse", {"tool_input": {"command": "cat .env"}}, fresh)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_registered_session_start_works_before_the_environment_exists(fresh):
+    r = run_registered("SessionStart", {}, fresh, JFD_HOST="no-such-alias",
+                       JFD_HARNESS_SETUP="test -x .venv/bin/python")
+    assert r.returncode == 0, r.stderr
+    assert "同期済み" in json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.parametrize("breakage", ["uv がない", "フックが壊れている"])
+def test_guard_blocks_instead_of_passing_when_it_cannot_run(fresh, breakage):
+    # Claude Code が Bash を止めるのは終了コード 2 だけ。1 や 127 では素通りする。
+    env = {"PATH": "/usr/bin:/bin"} if breakage == "uv がない" else {}
+    if not env:
+        (fresh / ".claude" / "hooks" / "harness.py").write_text("raise RuntimeError\n")
+    r = run_registered("PreToolUse", {"tool_input": {"command": "ls"}}, fresh, **env)
+    assert r.returncode == 2 and "guard" in r.stderr
+
+
 @pytest.fixture
 def repo(tmp_path):
     def git(*a):
@@ -98,7 +168,9 @@ def test_stop_runs_checks_only_when_code_changed(repo):
 
 
 def test_post_edit_reports_lint_errors_for_python_only(tmp_path):
-    bad = ROOT / "tests" / "_lint_probe.py"
+    # tests/ に置くと、並列で動く同期テストの対象に紛れ込む
+    bad = ROOT / ".claude" / ".state" / f"_lint_probe_{os.getpid()}.py"
+    bad.parent.mkdir(exist_ok=True)
     try:
         bad.write_text("import os\n")
         out = hook("post-edit", {"tool_name": "Write", "tool_input": {"file_path": str(bad)}})

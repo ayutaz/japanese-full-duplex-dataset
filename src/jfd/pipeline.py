@@ -7,6 +7,7 @@ import dataclasses
 import hashlib
 import json
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -28,6 +29,8 @@ class RunConfig:
     max_history: int = 8
     max_attempts: int = 3
     max_active: int = 4096
+    precision: str = "bf16"
+    reply_prefix: str = ""
 
     def replace(self, **kw) -> RunConfig:
         return dataclasses.replace(self, **kw)
@@ -36,8 +39,9 @@ class RunConfig:
         """訳文に影響する設定だけ。並列度は含めない。"""
         return {"model_id": self.model_id, "model_revision": self.model_revision, "adapter": self.adapter,
                 "max_context": self.max_context, "params": self.params, "retry_params": self.retry_params,
-                "max_history": self.max_history, "max_attempts": self.max_attempts,
-                "prompt_hash": prompts.PROMPT_HASH, "checks_version": checks.VERSION}
+                "max_history": self.max_history, "max_attempts": self.max_attempts, "precision": self.precision,
+                "prompt_hash": prompts.PROMPT_HASH, "checks_version": checks.VERSION,
+                **({"reply_prefix": self.reply_prefix} if self.reply_prefix else {})}
 
     @property
     def config_hash(self) -> str:
@@ -66,25 +70,41 @@ class _Job:
         self.i += 1
 
 
-def _generate(backend, ps: list, params: dict, limit: list[int]) -> list[Generation]:
-    """OOM のたびに上限を半分にし、以後のバッチにも適用する。"""
-    out: list[Generation] = []
-    while len(out) < len(ps):
-        chunk = ps[len(out):len(out) + limit[0]]
+class _Batches:
+    """generate だけを持つバックエンドを、逐次投入の形で使う。OOM のたびに上限を半分にする。"""
+
+    def __init__(self, backend):
+        self.backend, self.waiting, self.limit = backend, {}, None
+
+    def submit(self, key: str, prompt, params: dict) -> None:
+        self.waiting[key] = (prompt, params)
+
+    def poll(self) -> list[tuple[str, Generation]]:
+        params = next(iter(self.waiting.values()))[1]
+        keys = [k for k, w in self.waiting.items() if w[1] == params][: self.limit]
         try:
-            out += backend.generate(chunk, params)
+            gens = self.backend.generate([self.waiting[k][0] for k in keys], params)
         except BackendOOM:
-            if len(chunk) == 1:
+            if len(keys) == 1:
                 raise
-            limit[0] = len(chunk) // 2
-    return out
+            self.limit = len(keys) // 2
+            return []
+        for k in keys:
+            del self.waiting[k]
+        return list(zip(keys, gens, strict=True))
+
+
+def schedule(convs: list[dict]) -> list[dict]:
+    """長い会話から始める。最後に長い会話だけが残り、GPU が空くのを防ぐ。"""
+    return sorted(convs, key=lambda c: (-sum(len(t["text_en"]) for t in c["turns"]), c["conversation_id"]))
 
 
 def translate(convs: list[dict], backend, store: Store, cfg: RunConfig, *, retry_failed: bool = False,
               should_stop: Callable[[], bool] = lambda: False,
-              progress: Callable[[dict], None] = lambda d: None) -> Result:
+              progress: Callable[[dict], None] = lambda d: None, flush_sec: float = 1.0) -> Result:
+    """終わった単位から順に、その会話の次の単位を投入する。他の会話の終了は待たない。"""
     tok, res = backend.tokenizer, Result()
-    limit = [10**9]
+    engine = backend if hasattr(backend, "submit") else _Batches(backend)
     stats = {"generated_tokens": 0, "prompt_tokens": 0, "units": 0, "cached": 0, "first_pass_flagged": 0,
              "retried_units": 0, "failed_units": 0, "generate_sec": 0.0}
     src_limit = cfg.max_context // 5
@@ -92,48 +112,115 @@ def translate(convs: list[dict], backend, store: Store, cfg: RunConfig, *, retry
     def fits(s: str) -> bool:
         return tok.count(s) <= src_limit
 
-    queue = list(convs)
-    active: list[_Job] = []
-    while queue or active:
-        if should_stop():
-            break
-        while queue and len(active) < cfg.max_active:
-            c = queue.pop(0)
-            active.append(_Job(c, units.plan_units(c, fits)))
-        batch, still = [], []
-        for job in active:
-            todo = _advance(job, tok, store, cfg, retry_failed, stats)
-            if todo == "failed":
-                u = job.units[job.i]
-                info = store_info(store, job, tok, cfg)
-                res.quarantined[u.conversation_id] = {"unit_id": u.unit_id, "flags": info["flags"]}
-            elif todo is None:
-                res.done[job.conv["conversation_id"]] = assemble(job.conv, job.units, job.out, cfg)
-            else:
-                still.append(job)
-                batch.append((job, *todo))
-        active = still
-        if not batch:
-            continue
-        for job, ok, text, info, key in _run_batch(batch, backend, cfg, limit, stats):
-            job.pending_row = (key, job.conv["conversation_id"], job.units[job.i].unit_id,
-                               "done" if ok else "failed", text, info)
-        store.put_many([job.pending_row for job, *_ in batch])
-        next_active = []
-        for job, *_ in batch:
-            _, cid, uid, status, text, info = job.pending_row
-            if status == "done":
-                job.apply(text, info)
-                next_active.append(job)
-            else:
-                stats["failed_units"] += 1
-                res.quarantined[cid] = {"unit_id": uid, "flags": info["flags"]}
-        active = next_active
+    queue = deque(convs)
+    active: dict[str, _Job] = {}
+    rows: list[tuple] = []
+    t0 = last = time.monotonic()
+
+    def advance(job: _Job) -> None:
+        """次に生成が必要な単位を投入する。会話が終わっていれば結果に移す。"""
+        cid = job.conv["conversation_id"]
+        todo = _advance(job, tok, store, cfg, retry_failed, stats)
+        if todo == "failed":
+            u = job.units[job.i]
+            res.quarantined[cid] = {"unit_id": u.unit_id, "flags": store_info(store, job, tok, cfg)["flags"]}
+        elif todo is None:
+            res.done[cid] = assemble(job.conv, job.units, job.out, cfg)
+        else:
+            job.task = _Task(*todo)
+            engine.submit(cid, job.task.prompt, _params(cfg, 0))
+            active[cid] = job
+            return
+        active.pop(cid, None)
+
+    def finish(job: _Job, g: Generation) -> None:
+        cid, t = job.conv["conversation_id"], job.task
+        stats["generated_tokens"] += g.n_tokens
+        stats["prompt_tokens"] += t.prompt.n_tokens
+        t.add(g)
+        n, retry = t.attempts, t.best.retry
+        stats["units"] += n == 1
+        stats["first_pass_flagged"] += n == 1 and retry
+        if retry and n < cfg.max_attempts and (again := _next(t, tok, cfg)):
+            stats["retried_units"] += n == 1
+            t.prompt, params = again
+            engine.submit(cid, t.prompt, params)
+            return
+        text, info, uid = prompts.restore(t.text, t.best_prompt.saved), t.info(), job.units[job.i].unit_id
+        rows.append((t.key, cid, uid, "failed" if t.best.hard else "done", text, info))
+        if t.best.hard:
+            stats["failed_units"] += 1
+            res.quarantined[cid] = {"unit_id": uid, "flags": info["flags"]}
+            del active[cid]
+        else:
+            job.apply(text, info)
+            advance(job)
+
+    def flush() -> None:
+        store.put_many(rows)
+        rows.clear()
+        stats["generate_sec"] = time.monotonic() - t0
         progress({"done": len(res.done), "quarantined": len(res.quarantined), "active": len(active),
                   "queued": len(queue), "total": len(convs), **stats})
-    res.pending = [j.conv["conversation_id"] for j in active] + [c["conversation_id"] for c in queue]
-    res.stats = {**stats, "batch_limit": limit[0] if limit[0] < 10**9 else None}
+
+    try:
+        while not should_stop():
+            while queue and len(active) < cfg.max_active:
+                c = queue.popleft()
+                advance(_Job(c, units.plan_units(c, fits)))
+            if not active:
+                break
+            for cid, g in engine.poll():
+                finish(active[cid], g)
+            if time.monotonic() - last >= flush_sec:
+                flush()
+                last = time.monotonic()
+    finally:
+        flush()
+    res.pending = [*active, *(c["conversation_id"] for c in queue)]
+    res.stats = {**stats, "batch_limit": getattr(engine, "limit", None)}
     return res
+
+
+def _params(cfg: RunConfig, attempt: int) -> dict:
+    if not attempt:
+        return dict(cfg.params)
+    p = cfg.params | cfg.retry_params
+    return p | {"seed": attempt} if p.get("temperature") else p
+
+
+def _next(t: _Task, tok, cfg: RunConfig):
+    """次の再生成の (入力, 設定)。文脈の対訳をまねて書き続けることがあるので、まず文脈なしで訳し直す。"""
+    n, p = t.attempts, t.prompt
+    if p.n_history:
+        return prompts.build(p.unit, [], tok, adapter=cfg.adapter, max_context=cfg.max_context,
+                             max_history=cfg.max_history), _params(cfg, 0)
+    # 同じ設定で再試行しても同じ出力になるだけなので、設定が変わるときだけ再生成する。
+    last = _params(cfg, 0 if t.dropped_history and n == 2 else n - 1)
+    return (p, _params(cfg, n)) if _params(cfg, n) != last else None
+
+
+class _Task:
+    """1 つの翻訳単位の生成と再生成。最も良い訳を残す。"""
+
+    def __init__(self, prompt, key: str):
+        self.prompt, self.key, self.attempts = prompt, key, 0
+        self.best = self.first = self.best_prompt = None
+        self.dropped_history = prompt.n_history > 0
+        self.text = ""
+
+    def add(self, g: Generation) -> None:
+        p = self.prompt
+        text = checks.clean(p.masked_src, g.text)
+        r = checks.check(p.masked_src, text, kind=p.unit.kind, finish_reason=g.finish_reason)
+        self.attempts += 1
+        self.first = self.first or r
+        if self.best is None or r.score < self.best.score:
+            self.best, self.text, self.best_prompt = r, text, p
+
+    def info(self) -> dict:
+        return {"flags": self.best.flags, "first_pass_flags": self.first.flags, "attempts": self.attempts,
+                "n_history": self.best_prompt.n_history, "prompt_tokens": self.best_prompt.n_tokens}
 
 
 def _prompt_and_key(job: _Job, tok, cfg: RunConfig):
@@ -162,50 +249,6 @@ def _advance(job: _Job, tok, store: Store, cfg: RunConfig, retry_failed: bool, s
         stats["cached"] += 1
         job.apply(hit[1], hit[2])
     return None
-
-
-def _run_batch(batch, backend, cfg: RunConfig, limit, stats):
-    best: dict[int, tuple] = {}
-    first: dict[int, list[str]] = {}
-    attempts = dict.fromkeys(range(len(batch)), 0)
-    todo = list(range(len(batch)))
-    previous = None
-    for attempt in range(cfg.max_attempts):
-        params = dict(cfg.params)
-        if attempt:
-            params |= cfg.retry_params
-            if params.get("temperature"):
-                params["seed"] = attempt
-        if not todo or params == previous:
-            break  # 同じ設定で再試行しても同じ出力になるだけ
-        previous = params
-        if attempt == 1:
-            stats["retried_units"] += len(todo)
-        t0 = time.monotonic()
-        gens = _generate(backend, [batch[i][1] for i in todo], params, limit)
-        stats["generate_sec"] += time.monotonic() - t0
-        again = []
-        for i, g in zip(todo, gens, strict=True):
-            p = batch[i][1]
-            text = checks.clean(p.masked_src, g.text)
-            r = checks.check(p.masked_src, text, kind=p.unit.kind, finish_reason=g.finish_reason)
-            attempts[i] += 1
-            stats["generated_tokens"] += g.n_tokens
-            stats["prompt_tokens"] += p.n_tokens
-            first.setdefault(i, r.flags)
-            if i not in best or r.score < best[i][0].score:
-                best[i] = (r, text)
-            if best[i][0].retry:
-                again.append(i)
-        if attempt == 0:
-            stats["units"] += len(todo)
-            stats["first_pass_flagged"] += len(again)
-        todo = again
-    for i, (job, p, key) in enumerate(batch):
-        r, text = best[i]
-        yield job, not r.hard, prompts.restore(text, p.saved), {
-            "flags": r.flags, "first_pass_flags": first[i], "attempts": attempts[i], "n_history": p.n_history,
-            "prompt_tokens": p.n_tokens}, key
 
 
 def assemble(conv: dict, us: list[units.Unit], out: dict[str, tuple[str, dict]], cfg: RunConfig) -> dict:

@@ -46,3 +46,15 @@ def test_estimate_scales_by_units_and_keeps_load_time_separate():
     r = evaluate.estimate({"units": 100, "generate_sec": 60.0}, total_units=1000, usd_per_hour=2.0, load_sec=600)
     assert r["hours"] == pytest.approx((600 + 600) / 3600)
     assert r["usd"] == pytest.approx(r["hours"] * 2)
+
+
+def test_estimate_refuses_a_run_that_generated_nothing():
+    with pytest.raises(ValueError, match="生成"):
+        evaluate.estimate({"units": 0, "generate_sec": 1.0}, total_units=1000, usd_per_hour=2.0, load_sec=600)
+
+
+def test_judge_reasoning_before_the_final_answer_is_ignored():
+    row = dict.fromkeys(evaluate.WEIGHTS, 80)
+    good = json.dumps({"A": row, "B": row})
+    text = 'analysisMaybe {"A": {"meaning": 1}} hmmassistantfinal' + good
+    assert evaluate.parse_judgement(text)["A"]["meaning"] == 80

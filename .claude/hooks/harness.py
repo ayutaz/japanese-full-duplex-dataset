@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Claude Code のフック。標準ライブラリだけで動く（macOS 標準の Python 3.9 を想定）。
+"""Claude Code のフック。`uv run --no-sync` で起動し、依存関係の同期前でも動くよう標準ライブラリだけを使う。
 
 guard は文字列の照合で、うっかりを防ぐためのもの。安全境界ではない。
 """
@@ -25,6 +24,11 @@ DENY = [
           r"(?<![\w.-])(?:\S*/)?\.env(?![\w.])", ".env の値を出力・複製しません。"),
     (AT + r"mkfs\b", "既存ディスクの初期化は禁止です。必要ならユーザーが実行します。"),
     (AT + r"rsync\b[^;&|\n]*\s--delete", "rsync --delete は使いません。scripts/remote sync を使ってください。"),
+]
+# 引用文と heredoc の中（ssh 先で動かすコマンドなど）を除いた文字列に当てる。
+DIRECT_PYTHON = [
+    (AT + r"(?:\w+=(?:''|\S)*\s+)*(?:[^\s;&|]*/)?python[\d.]*(?![\w./-])",
+     "Python は uv で実行します。`uv run python ...` を使ってください。"),
 ]
 ASK = [
     (AT + r"git\s+(?:-C\s+\S+\s+)?push\b", "GitHub への公開です。"),
@@ -59,11 +63,17 @@ def staged_secrets() -> list:
     return [f"{h['file']}:{h['line']} ({h['type']})" for h in hits]
 
 
+def unquoted(cmd: str) -> str:
+    """heredoc の本文を消し、引用符で囲まれた部分を '' に置き換える。"""
+    cmd = re.sub(r"(?s)(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n.*?(?:^\s*\3$|\Z)", r"\1", cmd, flags=re.M)
+    return re.sub(r"""(?s)'[^']*'|"(?:\\.|[^"\\])*\"""", "''", cmd)
+
+
 def guard(data: dict) -> None:
     cmd = data.get("tool_input", {}).get("command", "")
-    for rules, verdict in ((DENY, "deny"), (ASK, "ask")):
+    for rules, verdict, text in ((DENY, "deny", cmd), (DIRECT_PYTHON, "deny", unquoted(cmd)), (ASK, "ask", cmd)):
         for pattern, why in rules:
-            if re.search(pattern, cmd):
+            if re.search(pattern, text):
                 return emit("PreToolUse", permissionDecision=verdict, permissionDecisionReason=why)
     if re.search(AT + r"git\s+(?:-\S+\s+\S+\s+)*commit\b", cmd):
         hits = staged_secrets()

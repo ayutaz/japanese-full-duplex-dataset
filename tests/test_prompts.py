@@ -1,7 +1,9 @@
+from dataclasses import replace
+
 import pytest
 from tokenizers import Tokenizer, models, pre_tokenizers
 
-from jfd import prompts
+from jfd import prompts, registry, release
 from jfd.units import Unit
 
 
@@ -96,3 +98,33 @@ def test_history_keeps_at_least_requested_pairs(tok):
     for n in range(0, 40):
         p = prompts.build(unit(), HIST[:n], tok, adapter="lumen", max_context=10**6, max_history=8)
         assert min(n, 8) <= p.n_history < 16
+
+
+def test_reply_prefix_is_appended_so_the_model_skips_reasoning(tok):
+    t = prompts.ChatTokenizer(tok.tok, "{{ messages[0].content }}<|start|>assistant", {},
+                              reply_prefix="<|channel|>final<|message|>")
+    assert t.render("x") == "x<|start|>assistant<|channel|>final<|message|>"
+
+
+def test_llm_jp_settings_skip_reasoning_and_pin_revision():
+    m = registry.load("llm-jp-4.2-8b")
+    # 思考の欄を省くだけだと、訳した後に思考を書き始める（実機で確認）。空の思考を置く。
+    assert m["reply_prefix"] == ("<|channel|>analysis<|message|><|end|><|start|>assistant"
+                                 "<|channel|>final<|message|>")
+    assert len(m["revision"]) == 40
+    assert registry.run_config(m).identity()["reply_prefix"] == m["reply_prefix"]
+    assert "reply_prefix" not in registry.run_config(registry.load("qwen-mt-lumen")).identity()
+    assert m["repo"] in release.APPROVED
+
+
+def test_template_date_is_fixed_so_output_does_not_depend_on_the_day(tok):
+    t = prompts.ChatTokenizer(tok.tok, "{{ strftime_now('%Y-%m-%d') }}", {})
+    assert t.render("x") == "2026-12-31"
+
+
+def test_protected_tokens_are_mentioned_only_when_the_source_has_them(tok):
+    # 記号の例を常に見せると、原文にない記号を訳に書き込むモデルがある（Gemma で確認）
+    assert "⟦" not in build(tok, unit(), []).text
+    assert "⟦" not in build(tok, replace(unit(), kind="tool_task"), []).text
+    p = build(tok, unit(src="See https://example.com now."), [])
+    assert "⟦0⟧ exactly" in p.text and "See ⟦0⟧ now." in p.text

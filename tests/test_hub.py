@@ -62,3 +62,25 @@ def test_download_skips_verified_existing_file(tmp_path):
 def test_download_rejects_path_escaping_root(tmp_path):
     with pytest.raises(ValueError):
         hub.download_file(entry("../evil.json"), tmp_path / "raw", lambda path: b"")
+
+
+def test_timeout_while_reading_body_is_retried(monkeypatch):
+    calls = []
+
+    class Body:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def read(self):
+            calls.append(1)
+            if len(calls) < 3:
+                raise TimeoutError
+            return b"ok"
+
+    monkeypatch.setattr(hub.urllib.request, "urlopen", lambda url, timeout: Body())
+    monkeypatch.setattr(hub.time, "sleep", lambda s: None)
+    assert hub.fetch_bytes("https://example.invalid/x") == b"ok"
+    assert len(calls) == 3

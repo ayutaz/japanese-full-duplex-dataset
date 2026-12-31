@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 import time
@@ -72,6 +73,12 @@ def test_ssh_is_non_interactive_and_does_not_forward_agent(env):
     assert "BatchMode=yes" in log and "ForwardAgent=no" in log
 
 
+def test_script_starts_through_uv_from_any_directory(tmp_path):
+    assert REMOTE.read_text().splitlines()[0] == "#!/usr/bin/env -S uv run --no-project python"
+    r = subprocess.run([REMOTE, "--help"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "bootstrap" in r.stdout, r.stderr
+
+
 def test_script_runs_on_macos_system_python():
     r = subprocess.run(["/usr/bin/python3", "-m", "py_compile", str(REMOTE), str(ROOT / "src/jfd/jobctl.py")],
                        capture_output=True, text=True, env={**os.environ, "PYTHONPYCACHEPREFIX": "/dev/null"})
@@ -108,3 +115,10 @@ def wait_done(env, job):
             return
         time.sleep(0.05)
     raise AssertionError(remote(env, "logs", job).stdout)
+
+
+def test_server_uses_managed_python_with_headers_and_fast_downloads():
+    # サーバー標準の Python には Python.h がなく、Qwen3.5 系の GPU 処理をコンパイルできない
+    text = runpy.run_path(str(REMOTE), run_name="remote")["prelude"]()
+    assert "export UV_PYTHON_PREFERENCE=only-managed;" in text
+    assert "export HF_XET_HIGH_PERFORMANCE=1;" in text

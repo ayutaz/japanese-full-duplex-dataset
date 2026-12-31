@@ -53,7 +53,8 @@ def judge_text(pair: dict, source: str) -> str:
 
 
 def parse_judgement(text: str) -> dict | None:
-    m = re.search(r"\{.*\}", text, re.S)
+    # 思考つきの評価器は、最終回答の前に思考を出力する
+    m = re.search(r"\{.*\}", text.rsplit("assistantfinal", 1)[-1], re.S)
     try:
         d = json.loads(m.group()) if m else None
         out = {}
@@ -99,7 +100,9 @@ def paired_bootstrap(a: dict[str, float], b: dict[str, float], seed: int, n: int
 
 
 def estimate(stats: dict, total_units: int, usd_per_hour: float, load_sec: float) -> dict:
-    """試走の実測から全件を外挿する。会話構成の差は含まない。"""
+    """試走の実測から全件を外挿する。会話構成の差は含まない。generate_sec は投入開始からの経過時間。"""
+    if not stats["units"]:
+        raise ValueError("新しく生成した単位がないため、速度を見積もれません")
     rate = stats["units"] / stats["generate_sec"]
     hours = (load_sec + total_units / rate) / 3600
     return {"hours": hours, "usd": hours * usd_per_hour, "units_per_sec": rate}

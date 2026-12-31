@@ -1,29 +1,31 @@
-# 進捗（2026-12-31）
+# 進捗（2027-01-01）
 
 ## 済んだこと
 - 原典テキスト 3,193 ファイル（1.28GB）を取得し、全件のハッシュを照合
 - 全 3,064 会話を対応エラーなしで正規化。会話数と全イベント件数がカードの記載と一致。近似重複グループは 0
 - test 100 / validation 100 / train 2,864 に分割（配分どおり、不足なし）
-- 翻訳単位は 124,800 件。履歴なしのプロンプトは最長 617 トークンで、長さによる分割は不要
 - 翻訳・検査・再開・エクスポート・検証・比較・公開前検査・Mac からの遠隔操作を実装
-- Claude Code 用のルール・フック・スキルを追加し、実際の Claude Code で自動起動を確認
-- 実データの test 100 会話で、模擬翻訳からエクスポートまで通ることを確認
+- CloudRift の RTX PRO 6000（96GB）1 台で 4 モデルを比較し、Gemma 4 31B（量子化なし）に決定（[comparison.md](comparison.md)）
+- Gemma で validation 100 会話を通し、隔離 0 件。実測は毎秒 5.8 単位（4,609 単位を 13 分）
+- 公開先は `tts-dataset/JOSIE-Live-Japanese-Text`、public・手動承認制・コミュニティは無効に決定
+
+- 全 124,800 単位を翻訳（5 時間 5 分、隔離 0 件）。初回に警告が出た 560 単位は自動で再生成
+- 全件の集計でハングル・キリル文字・簡体字の混入を 13 単位で発見。検査 `foreign` を追加し、該当単位と、文脈が変わった後続の計 302 単位を同じ設定で訳し直した
+- `jfd verify` のエラー 0 件。[Hugging Face](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) に公開（revision `576df4fb0fec`）。再取得した 11 ファイルのハッシュが一致し、`datasets` で 2,864 / 100 / 100 件を読めた。ログインなしではデータを取れず、コミュニティは無効
+- VM は終了済み。利用は 8 時間 47 分、約 $17.5（比較と検証を含む）
+
+## 残っている印（`quality_flags`）
+`negation` 596、`number` 528、`anchor_needs_review` 60、`foreign` 4（再生成しても他言語の文字が残った発話）。前の 3 つは誤検出を含む。
+
+## 分かっている弱点
+- 専門用語の誤訳が一部残る。割り込みで切れた発話が、日本語では文として完結したり、内容の一部が抜けたりすることがある
+- 相づちの約 4 割が「なるほど。」に偏る（原文の相づちも 26 種類だけ）
+- 人による全件の確認はしていない
 
 ## まだのこと
-- 実モデルでの翻訳、速度・VRAM・費用の計測、モデル比較（GPU が必要）
-- `VllmBackend` と `scripts/remote bootstrap` は**実機で未検証**。遠隔操作のテストは ssh の代役で実施
-- Hugging Face への公開
+- `scripts/remote bootstrap` / `run` での本番実行（今回は SSH で直接起動した）
+- 他の人の利用申請を承認して取得できるかの確認
 
-## 決めてほしいこと
-- 翻訳に Claude を使うかどうか。現状は規約上の理由で不使用（[licensing.md](licensing.md)）
-
-## 次に実行するコマンド
-VM を用意し、`~/.ssh/config` に `cloudrift-jfd` を追加したあと（[cloudrift.md](cloudrift.md)）:
-
-```bash
-export JFD_ALLOW_EPHEMERAL=1 JFD_REMOTE_ROOT=/home/riftuser/jfd/work \
-  JFD_REMOTE_DATA=/home/riftuser/jfd/data JFD_REMOTE_HF_HOME=/home/riftuser/jfd/hf
-scripts/remote check && scripts/remote sync && scripts/remote bootstrap
-scripts/remote run prep -- sh -c "jfd download && jfd prepare"
-scripts/remote run smoke-lumen -- jfd translate --model qwen-mt-lumen --run {run} --split validation --limit 3 --max-hours 0.5
-```
+## 公開に使ったファイル（Mac のみ、git 管理外）
+- `data/runs/full3/`: 翻訳結果と途中状態（`data/runs/full/` は訳し直す前）
+- `data/release/v1-final/`: 公開したファイル

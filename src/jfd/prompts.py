@@ -7,6 +7,7 @@ import json
 import re
 import tomllib
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
@@ -20,7 +21,7 @@ from jfd.units import Unit
 _RAW = files("jfd.data").joinpath("guidelines.toml").read_bytes()
 GUIDE = tomllib.loads(_RAW.decode())
 ADAPTERS = ("lumen", "qingqiu", "gemma")
-ADAPTER_VERSION = "2"
+ADAPTER_VERSION = "3"
 PROMPT_HASH = hashlib.sha256(_RAW + ADAPTER_VERSION.encode()).hexdigest()
 
 _PROTECT = re.compile(r"```.*?```|`[^`]+`|https?://[^\s<>\"')\]]+|\b[\w.+-]+@[\w-]+\.[\w.-]+\b", re.S)
@@ -47,7 +48,8 @@ def restore(text: str, saved: list[str]) -> str:
 class ChatTokenizer:
     """tokenizer.json と chat_template だけを使い、Mac と GPU で同じトークン列を作る。"""
 
-    def __init__(self, tok: Tokenizer, template: str, special: dict, chat_kwargs: dict | None = None):
+    def __init__(self, tok: Tokenizer, template: str, special: dict, chat_kwargs: dict | None = None,
+                 reply_prefix: str = ""):
         env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True,
                                             extensions=["jinja2.ext.loopcontrols"])
         env.filters["tojson"] = lambda x, **k: json.dumps(x, ensure_ascii=False)
@@ -56,14 +58,16 @@ class ChatTokenizer:
             raise jinja2.TemplateError(msg)
 
         env.globals["raise_exception"] = fail
+        # 実行日によって入力が変わらないよう、日付を固定する。
+        env.globals["strftime_now"] = datetime(2026, 12, 31).strftime
         self.tok, self.special, self.chat_kwargs = tok, special, chat_kwargs or {}
-        self.template = env.from_string(template)
+        self.template, self.reply_prefix = env.from_string(template), reply_prefix
         self.count = lru_cache(maxsize=200_000)(lambda s: len(self.encode(s)))
         self.overhead = lru_cache(maxsize=256)(
             lambda adapter, guides: len(self.encode(self.render(_content(adapter, guides, "", "")))))
 
     @classmethod
-    def load(cls, path: Path, chat_kwargs: dict | None = None) -> ChatTokenizer:
+    def load(cls, path: Path, chat_kwargs: dict | None = None, reply_prefix: str = "") -> ChatTokenizer:
         path = Path(path)
         cfg = json.loads((path / "tokenizer_config.json").read_text())
         special = {k: (v["content"] if isinstance(v, dict) else v) for k, v in cfg.items()
@@ -73,14 +77,14 @@ class ChatTokenizer:
         tok = Tokenizer.from_file(str(path / "tokenizer.json"))
         tok.no_truncation()
         tok.no_padding()
-        return cls(tok, template, special, chat_kwargs)
+        return cls(tok, template, special, chat_kwargs, reply_prefix)
 
     def encode(self, s: str) -> list[int]:
         return self.tok.encode(s, add_special_tokens=False).ids
 
     def render(self, content: str) -> str:
         return self.template.render(messages=[{"role": "user", "content": content}],
-                                    add_generation_prompt=True, **self.special, **self.chat_kwargs)
+                                    add_generation_prompt=True, **self.special, **self.chat_kwargs) + self.reply_prefix
 
 
 @dataclass(frozen=True)
@@ -145,6 +149,8 @@ def build(u: Unit, history: list[tuple[str, str, str]], tok: ChatTokenizer, *, a
           max_context: int, max_history: int) -> Prompt:
     masked, saved = protect(u.src)
     guide = guidelines(u)
+    if saved:
+        guide = guide[0], f"{guide[1]}\n{GUIDE['tokens']}".lstrip("\n")
     n_src = tok.count(masked)
     out = output_budget(n_src)
     room = max_context - out - tok.overhead(adapter, guide) - n_src - 32

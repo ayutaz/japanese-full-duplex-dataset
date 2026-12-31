@@ -1,0 +1,24 @@
+repo = "llm-jp/llm-jp-4.2-8b-thinking"
+revision = "505077473272386be3de44eea539cb3fbda72dc3"
+license = "Apache-2.0"
+# 汎用モデル向けの指示形式。翻訳専用モデルではない。
+adapter = "gemma"
+max_context = 4096
+weights_gb = 17.2
+# Harmony 形式の思考（analysis）を空にして、最終回答から書き始めさせる。
+# 欄ごと省くと、訳した後に思考を書き始めて止まらない。
+reply_prefix = "<|channel|>analysis<|message|><|end|><|start|>assistant<|channel|>final<|message|>"
+
+# カードの評価条件（temperature=0.8）は思考あり向け。翻訳では再現性を優先して貪欲法にする。
+[params]
+temperature = 0.0
+
+[retry_params]
+temperature = 0.7
+top_p = 0.95
+top_k = 64
+
+[engine]
+# 既定の FLASH_ATTN は RTX PRO 6000 とドライバ 580 で起動しない（2026-12-31 に確認）。
+attention_backend = "TRITON_ATTN"
+max_num_seqs = 512

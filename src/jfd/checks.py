@@ -8,11 +8,11 @@ from dataclasses import dataclass
 
 from jfd.numbers import missing_numbers
 
-VERSION = "1"
+VERSION = "3"
 # 解消しなければ隔離する。
 FATAL = {"empty", "truncated", "script", "chinese", "repetition", "prompt_leak", "placeholder", "multiline"}
 # 再生成を試すが、残っても警告として公開データの品質フラグに載せる。
-RETRY = FATAL | {"number", "length"}
+RETRY = FATAL | {"number", "length", "foreign"}
 
 _NEG_EN = re.compile(r"\b(?:not|never|nothing|nobody|none|cannot|without)\b|n['’]t\b", re.I)
 _NEG_EN_IDIOM = re.compile(r"(?:why|do|did|does|is|are|was|were|wo|ca|could|would|should)n['’]t\s+(?:you|we|it|they|he|"
@@ -23,6 +23,8 @@ _PLACE = re.compile(r"⟦\d+⟧")
 _LEAK = re.compile(r"#(?:guidelines|src_text)|<\|[^|]*\|>|</?think>|^(?:翻訳|訳文|日本語訳|Translation)\s*[:：]", re.I)
 _KANA = re.compile(r"[ぁ-んァ-ヶー]")
 _HAN = re.compile(r"[\u3400-\u9fff]")
+# 日本語の文に混ざらない文字（キリル、ヘブライ、アラビア、インド系、タイ、ハングル）と文字化け。
+_FOREIGN = re.compile(r"[\u0400-\u052f\u0590-\u06ff\u0900-\u0e7f\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\ufffd]")
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,14 @@ def _is_foreign_han(c: str) -> bool:
         return True
 
 
+def has_foreign(src: str, out: str) -> bool:
+    """原文にない他言語の文字や、日本語で使わない漢字（cp932 と JIS X 0213 の外）が混ざっているか。"""
+    def outside_jis(c: str) -> bool:
+        return _is_foreign_han(c) and not c.encode("euc_jisx0213", "ignore")
+
+    return any(c not in src for c in _FOREIGN.findall(out) + [c for c in _HAN.findall(out) if outside_jis(c)])
+
+
 def _repeats(s: str) -> bool:
     if re.search(r"([^\s…・ー\-.])\1{19,}", s):
         return True
@@ -70,9 +80,9 @@ def check(src: str, out: str, *, kind: str = "turn", finish_reason: str = "stop"
     if not out.strip():
         return CheckResult(["empty"])
     f: list[str] = []
-    if finish_reason not in ("stop", None):
+    if finish_reason not in ("stop", "newline", None):
         f.append("truncated")
-    if "\n" in out:
+    if "\n" in out or finish_reason == "newline":  # 訳した後に書き続けようとした
         f.append("multiline")
     if _LEAK.search(out):
         f.append("prompt_leak")
@@ -89,6 +99,8 @@ def check(src: str, out: str, *, kind: str = "turn", finish_reason: str = "stop"
         f.append("script")
     if (not kana and len(han) >= 6) or sum(map(_is_foreign_han, han)) >= 2:
         f.append("chinese")
+    if has_foreign(src, out):
+        f.append("foreign")
 
     limit = 12 if kind == "backchannel" else max(14, 1.2 * len(src) + 8)
     if len(out) > limit or (len(src) >= 40 and len(out) < 0.15 * len(src)):

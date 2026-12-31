@@ -1,0 +1,18 @@
+repo = "openai/gpt-oss-120b"
+revision = "b5c939de8f754692c1647ca79fbf85e8c1e70f8a"
+license = "Apache-2.0"
+# 候補と別系統の評価器。訳文は作らない。MXFP4 は公開元が配布している元の形式。
+# RTX PRO 6000 とドライバ 580 の環境では MXFP4 用カーネルを読み込めず、起動しない（2026-12-31 に確認）。
+judge_only = true
+adapter = "gemma"
+max_context = 32768
+weights_gb = 65.2
+judge_max_tokens = 3072
+chat_kwargs = { reasoning_effort = "low" }
+
+[params]
+temperature = 0.0
+
+[engine]
+attention_backend = "TRITON_ATTN"
+max_num_seqs = 128
