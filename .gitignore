@@ -1,0 +1,30 @@
+# 認証情報（絶対にコミットしない）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_*
+
+# ローカル環境
+.venv/
+.claude/settings.local.json
+.claude/.state/
+.claude/worktrees/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# データ・重み・ログ・実行成果物
+/data/
+/hf/
+/runs/
+/logs/
+*.log
+*.sqlite
+*.sqlite-*
+*.safetensors
+*.parquet
+*.wav

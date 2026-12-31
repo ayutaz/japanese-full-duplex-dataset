@@ -1,0 +1,4 @@
+repo = "pfnet/plamo-3-translate-31b"
+revision = "cc92b5b3ba84e6610864eadd9a8254f3229b649b"
+license = "PLaMo Community License"
+hold = "出力で学習したモデルに PLaMo の条件が及ぶ（第5条3・4項）ため、追加制限なしの CC BY 4.0 で公開できない。docs/licensing.md を参照。"

@@ -1,0 +1,316 @@
+"""jfd コマンド。Claude Code や特定クラウドに依存せず、通常の Linux GPU でも動く。"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import signal
+import time
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
+
+from jfd import evaluate, export, hub, pipeline, prepare, prompts, registry, release, units
+from jfd.backends import MockBackend, VllmBackend
+from jfd.store import Store
+
+REPO = "josie-labs/JOSIE-Live-0-Duplex-422H"
+REVISION = "39f5397514e284a3a6198fe41d0ebc5f520ad0da"
+
+
+def show(obj) -> None:
+    print(json.dumps(obj, ensure_ascii=False, indent=1))
+
+
+def cmd_download(a) -> int:
+    show(hub.download_text(REPO, a.revision, a.raw))
+    return 0
+
+
+def cmd_prepare(a) -> int:
+    show(prepare.prepare(a.raw, a.work, a.revision, a.seed, a.workers))
+    return 0
+
+
+def cmd_fetch(a) -> int:
+    print(registry.fetch(registry.load(a.model), weights=not a.tokenizer_only))
+    return 0
+
+
+@lru_cache(maxsize=1)
+def _load_tokenizer(model: str, path: str):
+    m = registry.load(model)
+    return prompts.ChatTokenizer.load(Path(path), m.get("chat_kwargs")), registry.run_config(m)
+
+
+def _tokens_one(job) -> dict:
+    model, tok_path, path = job
+    tok, cfg = _load_tokenizer(model, tok_path)
+    lens, per_turn = [], []
+    fits = lambda s: tok.count(s) <= cfg.max_context // 5  # noqa: E731
+    splits = 0
+    for c in prepare.read_jsonl(Path(path)):
+        us = units.plan_units(c, fits)
+        splits += sum(u.boundary == "split" for u in us)
+        for u in us:
+            lens.append(tok.count(u.src))
+            per_turn.append(tok.overhead(cfg.adapter, prompts.guidelines(u)) + lens[-1])
+    return {"src": lens, "prompt": per_turn, "splits": splits}
+
+
+def cmd_tokens(a) -> int:
+    from concurrent.futures import ProcessPoolExecutor
+
+    out = {}
+    paths = sorted((Path(a.work) / "normalized").glob("*.jsonl"))
+    with ProcessPoolExecutor(a.workers) as ex:
+        for m in a.models:
+            tok_path = str(registry.fetch(registry.load(m), weights=False))
+            parts = list(ex.map(_tokens_one, [(m, tok_path, str(p)) for p in paths]))
+            out[m] = {"source_tokens": prepare.quantiles([x for p in parts for x in p["src"]]),
+                      "prompt_tokens_without_history": prepare.quantiles([x for p in parts for x in p["prompt"]]),
+                      "extra_splits_for_length": sum(p["splits"] for p in parts)}
+    prepare.write_json(Path(a.work) / "tokens.json", out)
+    show(out)
+    return 0
+
+
+def _backend(name: str, max_context: int | None, max_history: int | None):
+    if name == "mock":
+        cfg = pipeline.RunConfig("mock", "0", "lumen", max_context or 4096)
+        return MockBackend(), cfg if max_history is None else cfg.replace(max_history=max_history)
+    m = registry.load(name)
+    cfg = registry.run_config(m, max_context, max_history)
+    path = registry.fetch(m, weights=True)
+    tok = prompts.ChatTokenizer.load(path, m.get("chat_kwargs"))
+    return VllmBackend(str(path), tok, cfg.max_context, m.get("engine")), cfg
+
+
+class Budget:
+    """時間・金額の上限と SIGTERM を、バッチの区切りで確認する。"""
+
+    def __init__(self, max_hours: float | None, usd_per_hour: float | None, max_usd: float | None):
+        limits = [max_hours] if max_hours else []
+        if max_usd and usd_per_hour:
+            limits.append(max_usd / usd_per_hour)
+        self.deadline = time.monotonic() + min(limits) * 3600 if limits else None
+        self.signalled = False
+        signal.signal(signal.SIGTERM, self._on_signal)
+
+    def _on_signal(self, *_):
+        self.signalled = True
+
+    def stop(self) -> bool:
+        return self.signalled or (self.deadline is not None and time.monotonic() >= self.deadline)
+
+
+def cmd_translate(a) -> int:
+    if a.model != "mock":
+        registry.load(a.model)
+        if not a.max_hours and not (a.max_usd and a.usd_per_hour):
+            raise SystemExit("実モデルの実行には --max-hours か、--max-usd と --usd-per-hour の指定が必要です")
+    run = Path(a.run)
+    run.mkdir(parents=True, exist_ok=True)
+    lock = open(run / ".lock", "w")  # noqa: SIM115  プロセス終了まで保持する
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(f"{run} は別のプロセスが実行中です") from None
+    ids = None
+    if a.split != "all":
+        s = json.loads((Path(a.work) / "split.json").read_text())["assignments"]
+        ids = {k for k, v in s.items() if v == a.split}
+    convs = sorted(prepare.load(a.work, ids), key=lambda c: (-len(c["turns"]), c["conversation_id"]))
+    if a.limit:
+        convs = sorted(convs, key=lambda c: c["conversation_id"])[: a.limit]
+    budget = Budget(a.max_hours, a.usd_per_hour, a.max_usd)
+    t0 = time.monotonic()
+    backend, cfg = _backend(a.model, a.max_context, a.max_history)
+    load_sec = time.monotonic() - t0
+
+    def progress(d: dict) -> None:
+        prepare.write_json(run / "progress.json", {**d, "elapsed_sec": time.monotonic() - t0, "time": time.time()})
+
+    with Store(run / "state.sqlite") as st:
+        r = pipeline.translate(convs, backend, st, cfg, retry_failed=a.retry_failed, should_stop=budget.stop,
+                               progress=progress)
+    prepare.write_jsonl(run / "results.jsonl", (r.done[k] for k in sorted(r.done)))
+    prepare.write_json(run / "quarantine.json", r.quarantined)
+    flags = Counter(f for c in r.done.values() for x in (*c["turns"], *c["events"]) for f in x["quality_flags"])
+    out = {"model": a.model, "config": cfg.identity(), "config_hash": cfg.config_hash, "split": a.split,
+           "conversations": len(convs), "done": len(r.done), "quarantined": len(r.quarantined),
+           "pending": len(r.pending), "remaining_flags": dict(flags), "load_sec": load_sec,
+           "total_sec": time.monotonic() - t0, "stats": r.stats}
+    prepare.write_json(run / "summary.json", out)
+    show(out)
+    return 3 if r.pending else 0
+
+
+def cmd_export(a) -> int:
+    split = json.loads((Path(a.work) / "split.json").read_text())["assignments"]
+    q = json.loads((Path(a.run) / "quarantine.json").read_text())
+    export.write_release(export.read_results(a.run), split, q, a.out)
+    if a.jsonl:
+        export.to_jsonl(Path(a.out) / "data", a.jsonl)
+    return 0
+
+
+def cmd_verify(a) -> int:
+    texts = {c["conversation_id"]: [t["text_en"] for t in c["turns"]] for c in prepare.load(a.work)}
+    r = export.verify_release(a.release, set(texts), texts)
+    show({**r, "errors": r["errors"][:50], "n_errors": len(r["errors"])})
+    return 1 if r["errors"] else 0
+
+
+def cmd_release(a) -> int:
+    """検証・権利・秘密情報を確認し、公開対象を一覧する。--confirm が無ければ何も送信しない。"""
+    import pyarrow.parquet as pq
+
+    rel = Path(a.release)
+    texts = {c["conversation_id"]: [t["text_en"] for t in c["turns"]] for c in prepare.load(a.work)}
+    v = export.verify_release(rel, set(texts), texts)
+    if v["errors"]:
+        raise release.NotApproved(f"検証エラーが {len(v['errors'])} 件あります: {v['errors'][:3]}")
+    rows = [r for p in sorted((rel / "data").glob("*.parquet")) for r in pq.read_table(p).to_pylist()]
+    used = Counter((r["translation"]["model_id"], r["translation"]["model_revision"]) for r in rows)
+    release.check_rights(m for m, _ in used)
+    lic = {m["repo"]: m["license"] for n in registry.names() if not (m := registry.read(n)).get("hold")}
+    info = {"published": v["published"], "quarantined": v["quarantined"], "code_version": release.__version__,
+            "models": [{"id": m, "revision": r, "license": lic.get(m, "?"), "conversations": n}
+                       for (m, r), n in sorted(used.items())]}
+    stats = json.loads((Path(a.work) / "stats.json").read_text())
+    (rel / "README.md").write_text(release.card(stats, info, "en"), encoding="utf-8")
+    (rel / "README_ja.md").write_text(release.card(stats, info, "ja"), encoding="utf-8")
+    secrets = release.scan_secrets(p for p in rel.rglob("*") if p.is_file() and p.suffix != ".parquet")
+    for r in rows:
+        secrets += release.scan_text(json.dumps(r, ensure_ascii=False), r["conversation_id"])
+    if secrets:
+        raise release.NotApproved(f"秘密情報の疑い: {secrets[:5]}")
+    out = {"repo": a.repo, "uploaded": False, "secrets": secrets, "verify": v, "files": release.plan(rel)}
+    if a.confirm:
+        from huggingface_hub import HfApi
+
+        out["revision"] = release.upload(rel, a.repo, a.confirm, HfApi())
+        out["uploaded"] = True
+    show(out)
+    return 0
+
+
+def cmd_judge(a) -> int:
+    runs = {r["config"]["model_id"] + "@" + r["config_hash"][:8]: export.read_results(p)
+            for p in a.runs for r in [json.loads((Path(p) / "summary.json").read_text())]}
+    if len(runs) != 2:
+        raise SystemExit("設定の異なる 2 つの実行結果を指定してください")
+    ids = sorted(set.intersection(*(set(v) for v in runs.values())))
+    backend, cfg = _backend(a.judge, a.max_context, 0)
+    self_judge = any(k.startswith(cfg.model_id + "@") for k in runs)
+    pairs, ps, skipped = [], [], 0
+    first = next(iter(runs.values()))
+    for cid in ids:
+        src = evaluate.render(first[cid], "en")
+        two = [(p, evaluate.judge_text(p, src)) for p in
+               evaluate.blind_pairs(cid, {k: evaluate.render(v[cid], "ja") for k, v in runs.items()})]
+        text = [backend.tokenizer.render(t) for _, t in two]
+        tid = [backend.tokenizer.encode(t) for t in text]
+        if max(map(len, tid)) + 512 > cfg.max_context:
+            skipped += 1
+            continue
+        for (p, _), t, i in zip(two, text, tid, strict=True):
+            pairs.append(p)
+            ps.append(prompts.Prompt(None, t, i, 512, 0, "", []))
+    gens = backend.generate(ps, {"temperature": 0.0})
+    rows = [{"conversation_id": p["conversation_id"], "key": p["key"], "scores": evaluate.parse_judgement(g.text)}
+            for p, g in zip(pairs, gens, strict=True)]
+    scores = evaluate.collect(rows)
+    x, y = sorted(runs)
+    items = [*evaluate.WEIGHTS, "total"]
+    pick = lambda m, k: {c: s[k] for c, s in scores.get(m, {}).items() if s[k] is not None}  # noqa: E731
+    out = {"judge": cfg.model_id, "judge_revision": cfg.model_revision, "human_evaluation": False,
+           "judge_is_candidate": self_judge, "compared": f"{x} - {y}", "skipped_too_long": skipped,
+           "invalid_judgements": sum(r["scores"] is None for r in rows),
+           "difference": {k: evaluate.paired_bootstrap(pick(x, k), pick(y, k), seed=0) for k in items}}
+    prepare.write_jsonl(Path(a.out) / "judgements.jsonl", rows)
+    prepare.write_json(Path(a.out) / "comparison.json", out)
+    show(out)
+    return 0
+
+
+def cmd_estimate(a) -> int:
+    s = json.loads((Path(a.run) / "summary.json").read_text())
+    n = json.loads((Path(a.work) / "stats.json").read_text())["translation_units"]
+    show(evaluate.estimate(s["stats"], n, a.usd_per_hour, s["load_sec"]))
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="jfd", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    cpu = min(8, os.cpu_count() or 1)
+
+    def add(name, fn, help_):
+        c = sub.add_parser(name, help=help_)
+        c.set_defaults(fn=fn)
+        return c
+
+    c = add("download", cmd_download, "原典のテキストだけを検証付きで取得")
+    c.add_argument("--raw", default=f"data/raw/{REVISION}")
+    c.add_argument("--revision", default=REVISION)
+    c = add("prepare", cmd_prepare, "正規化・再集計・分割")
+    c.add_argument("--raw", default=f"data/raw/{REVISION}")
+    c.add_argument("--work", default="data/work")
+    c.add_argument("--revision", default=REVISION)
+    c.add_argument("--seed", type=int, default=20261231)
+    c.add_argument("--workers", type=int, default=cpu)
+    c = add("fetch", cmd_fetch, "固定 revision のモデルを取得")
+    c.add_argument("--model", required=True)
+    c.add_argument("--tokenizer-only", action="store_true")
+    c = add("tokens", cmd_tokens, "実 tokenizer で入力長を集計")
+    c.add_argument("--work", default="data/work")
+    c.add_argument("--models", nargs="+", default=["qwen-mt-lumen", "gemma-4-31b-it", "qingqiu-mt-9b"])
+    c.add_argument("--workers", type=int, default=cpu)
+    c = add("translate", cmd_translate, "翻訳（中断・再開可能）")
+    c.add_argument("--work", default="data/work")
+    c.add_argument("--run", required=True)
+    c.add_argument("--model", required=True)
+    c.add_argument("--split", choices=["all", "train", "validation", "test"], default="all")
+    c.add_argument("--limit", type=int)
+    c.add_argument("--retry-failed", action="store_true")
+    c.add_argument("--max-context", type=int)
+    c.add_argument("--max-history", type=int)
+    c.add_argument("--max-hours", type=float)
+    c.add_argument("--usd-per-hour", type=float)
+    c.add_argument("--max-usd", type=float)
+    c = add("judge", cmd_judge, "2 つの実行結果を匿名比較")
+    c.add_argument("--runs", nargs=2, required=True)
+    c.add_argument("--judge", required=True)
+    c.add_argument("--out", required=True)
+    c.add_argument("--max-context", type=int, default=32768)
+    c = add("estimate", cmd_estimate, "試走から全件の時間と費用を見積もる")
+    c.add_argument("--work", default="data/work")
+    c.add_argument("--run", required=True)
+    c.add_argument("--usd-per-hour", type=float, required=True)
+    c = add("export", cmd_export, "公開用 Parquet を書き出す")
+    c.add_argument("--work", default="data/work")
+    c.add_argument("--run", required=True)
+    c.add_argument("--out", required=True)
+    c.add_argument("--jsonl")
+    c = add("verify", cmd_verify, "公開用データを再読込して検証")
+    c.add_argument("--work", default="data/work")
+    c.add_argument("--release", required=True)
+    c = add("release", cmd_release, "公開前検査（既定は dry-run）")
+    c.add_argument("--work", default="data/work")
+    c.add_argument("--release", required=True)
+    c.add_argument("--repo", default="ayousanz/JOSIE-Live-Japanese-Text")
+    c.add_argument("--confirm", default="", help="公開先と同じ名前を書いたときだけ、非公開リポジトリへ送信する")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = parser().parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

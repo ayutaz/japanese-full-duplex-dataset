@@ -1,0 +1,171 @@
+{
+ "stats": {
+  "source_revision": "39f5397514e284a3a6198fe41d0ebc5f520ad0da",
+  "conversations": 3064,
+  "hours": 422.27,
+  "events": {
+   "backchannel": 11478,
+   "barge_in": 4746,
+   "tool_call": 1379,
+   "tool_error": 166,
+   "quiet": 308,
+   "small_talk": 163
+  },
+  "difference_from_card": {
+   "conversations": 0,
+   "backchannel": 0,
+   "barge_in": 0,
+   "tool_call": 0,
+   "tool_error": 0,
+   "quiet": 0,
+   "small_talk": 0
+  },
+  "kinds": {
+   "backchannel/agree": 334,
+   "backchannel/continue": 712,
+   "backchannel/glad": 492,
+   "backchannel/surprise": 252,
+   "backchannel/sympathy": 475,
+   "backchannel/understood": 9213,
+   "barge_in/None": 4746,
+   "quiet/activity": 101,
+   "quiet/name": 113,
+   "quiet/timer": 94,
+   "small_talk/None": 163,
+   "tool_call/coding": 348,
+   "tool_call/python_calculation": 21,
+   "tool_call/web": 1010
+  },
+  "backchannel_boundary": {
+   "clause": 4167,
+   "sentence": 7251,
+   "phrase": 60
+  },
+  "cut_turns": 4745,
+  "translation_units": 124800,
+  "chars": {
+   "user": {
+    "n": 50761,
+    "sum": 6391318,
+    "p50": 126,
+    "p90": 169,
+    "p99": 230,
+    "max": 1101
+   },
+   "assistant": {
+    "n": 50761,
+    "sum": 19013629,
+    "p50": 376,
+    "p90": 581,
+    "p99": 796,
+    "max": 1550
+   }
+  },
+  "turns_per_conversation": {
+   "n": 3064,
+   "sum": 101522,
+   "p50": 32,
+   "p90": 58,
+   "p99": 64,
+   "max": 76
+  },
+  "duration_sec": {
+   "n": 3064,
+   "sum": 1520156.1400416666,
+   "p50": 486.22841666666665,
+   "p90": 883.0197916666667,
+   "p99": 1142.9618333333333,
+   "max": 1784.6970833333332
+  },
+  "duplicate_groups": 0,
+  "conversations_in_duplicate_groups": 0,
+  "split": {
+   "train": 2864,
+   "validation": 100,
+   "test": 100
+  },
+  "split_composition": {
+   "test": {
+    "normal": 20,
+    "backchannel_heavy": 20,
+    "barge_in": 20,
+    "tool": 15,
+    "quiet": 10,
+    "small_talk": 5,
+    "long": 10
+   },
+   "validation": {
+    "normal": 20,
+    "backchannel_heavy": 20,
+    "barge_in": 20,
+    "tool": 15,
+    "quiet": 10,
+    "small_talk": 5,
+    "long": 10
+   }
+  },
+  "split_shortage": {
+   "test": {},
+   "validation": {}
+  }
+ },
+ "tokens": {
+  "qwen-mt-lumen": {
+   "source_tokens": {
+    "n": 124800,
+    "sum": 5803495,
+    "p50": 31,
+    "p90": 105,
+    "p99": 155,
+    "max": 447
+   },
+   "prompt_tokens_without_history": {
+    "n": 124800,
+    "sum": 32609109,
+    "p50": 253,
+    "p90": 328,
+    "p99": 375,
+    "max": 597
+   },
+   "extra_splits_for_length": 0
+  },
+  "gemma-4-31b-it": {
+   "source_tokens": {
+    "n": 124800,
+    "sum": 5942396,
+    "p50": 33,
+    "p90": 107,
+    "p99": 157,
+    "max": 450
+   },
+   "prompt_tokens_without_history": {
+    "n": 124800,
+    "sum": 33585009,
+    "p50": 262,
+    "p90": 335,
+    "p99": 383,
+    "max": 609
+   },
+   "extra_splits_for_length": 0
+  },
+  "qingqiu-mt-9b": {
+   "source_tokens": {
+    "n": 124800,
+    "sum": 5798824,
+    "p50": 31,
+    "p90": 105,
+    "p99": 155,
+    "max": 447
+   },
+   "prompt_tokens_without_history": {
+    "n": 124800,
+    "sum": 35183127,
+    "p50": 275,
+    "p90": 348,
+    "p99": 395,
+    "max": 617
+   },
+   "extra_splits_for_length": 0
+  }
+ }
+}

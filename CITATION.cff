@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "このソフトウェアを使う場合は、原典のデータセットもあわせて引用してください。"
+title: "japanese-full-duplex-dataset"
+type: software
+authors:
+  - alias: ayutaz
+license: Apache-2.0
+version: 0.1.0
+repository-code: "https://github.com/ayutaz/japanese-full-duplex-dataset"
+references:
+  - type: data
+    title: "JOSIE-Live-0-Duplex-422H"
+    authors:
+      - name: "JOSIE Labs"
+    url: "https://huggingface.co/datasets/josie-labs/JOSIE-Live-0-Duplex-422H"
+    license: CC-BY-4.0
