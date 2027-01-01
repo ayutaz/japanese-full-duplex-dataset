@@ -20,6 +20,9 @@ from jfd.units import Unit
 
 _RAW = files("jfd.data").joinpath("guidelines.toml").read_bytes()
 GUIDE = tomllib.loads(_RAW.decode())
+_FIXES = files("jfd.data").joinpath("fixes.toml").read_bytes()
+FIXES = tomllib.loads(_FIXES.decode())
+FIXES_HASH = hashlib.sha256(_FIXES).hexdigest()
 ADAPTERS = ("lumen", "qingqiu", "gemma")
 ADAPTER_VERSION = "3"
 PROMPT_HASH = hashlib.sha256(_RAW + ADAPTER_VERSION.encode()).hexdigest()
@@ -103,6 +106,11 @@ class Prompt:
 
 
 def guidelines(u: Unit) -> tuple[str, str]:
+    common, own = _guidelines(u)
+    return common, f"{own}\n{FIXES[u.fix.partition(':')[0]]}".lstrip("\n") if u.fix else own
+
+
+def _guidelines(u: Unit) -> tuple[str, str]:
     """(全単位で共通の指示, この単位だけの指示)。共通部分と履歴を先頭に置き prefix cache を効かせる。"""
     common = GUIDE["common"].strip()
     if u.kind == "tool_task":

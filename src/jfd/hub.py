@@ -39,11 +39,15 @@ def _get(url: str, attempts: int = 5):
 
 
 def fetch_bytes(url: str, attempts: int = 5) -> bytes:
-    """本文の受信中に切れた場合も、最初から取り直す。"""
+    return _fetch(url, attempts)[0]
+
+
+def _fetch(url: str, attempts: int = 5) -> tuple[bytes, str]:
+    """(本文, Link ヘッダー)。本文の受信中に切れた場合も、最初から取り直す。"""
     for i in range(attempts):
         try:
             with _get(url) as r:
-                return r.read()
+                return r.read(), r.headers.get("Link") or ""
         except (TimeoutError, ConnectionError, http.client.IncompleteRead):
             if i == attempts - 1:
                 raise
@@ -55,9 +59,9 @@ def list_tree(repo: str, revision: str) -> list[dict]:
     url: str | None = f"{HF}/api/datasets/{repo}/tree/{revision}?recursive=true&limit=1000"
     out: list[dict] = []
     while url:
-        with _get(url) as r:
-            out += json.load(r)
-            m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link") or "")
+        body, link = _fetch(url)
+        out += json.loads(body)
+        m = re.search(r'<([^>]+)>;\s*rel="next"', link)
         url = m.group(1) if m else None
     return out
 

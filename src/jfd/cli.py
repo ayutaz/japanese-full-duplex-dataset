@@ -154,9 +154,12 @@ def cmd_translate(a) -> int:
     def progress(d: dict) -> None:
         prepare.write_json(run / "progress.json", {**d, "elapsed_sec": time.monotonic() - t0, "time": time.time()})
 
+    fixes = json.loads(Path(a.fixes).read_text()) if a.fixes else {}
+    if fixes:
+        cfg = cfg.replace(fixes_hash=prompts.FIXES_HASH)
     with Store(run / "state.sqlite") as st:
-        r = pipeline.translate(convs, backend, st, cfg, retry_failed=a.retry_failed, should_stop=budget.stop,
-                               progress=progress)
+        r = pipeline.translate(convs, backend, st, cfg, retry_failed=a.retry_failed, fixes=fixes,
+                               carry_from=a.carry_from, should_stop=budget.stop, progress=progress)
     prepare.write_jsonl(run / "results.jsonl", (r.done[k] for k in sorted(r.done)))
     prepare.write_json(run / "quarantine.json", r.quarantined)
     flags = Counter(f for c in r.done.values() for x in (*c["turns"], *c["events"]) for f in x["quality_flags"])
@@ -214,7 +217,8 @@ def cmd_release(a) -> int:
     if a.confirm:
         from huggingface_hub import HfApi
 
-        out["revision"] = release.upload(rel, a.repo, a.confirm, HfApi())
+        out["revision"] = (release.update(rel, a.repo, a.confirm, HfApi(), a.update_from, a.old_tag, a.tag)
+                           if a.update_from else release.upload(rel, a.repo, a.confirm, HfApi()))
         out["uploaded"] = True
     show(out)
     return 0
@@ -309,6 +313,8 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--split", choices=["all", "train", "validation", "test"], default="all")
     c.add_argument("--limit", type=int)
     c.add_argument("--retry-failed", action="store_true")
+    c.add_argument("--fixes", help="訳し直す単位の JSON（{unit_id: 誤りの種類}、種類は data/fixes.toml）")
+    c.add_argument("--carry-from", default="", help="訳を引き継ぐ前の設定の config_hash（summary.json にある）")
     c.add_argument("--max-context", type=int)
     c.add_argument("--max-history", type=int)
     c.add_argument("--engine", help='vLLM の設定を上書きする JSON（例: {"max_num_seqs": 512}）')
@@ -337,6 +343,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--release", required=True)
     c.add_argument("--repo", default=release.REPO)
     c.add_argument("--confirm", default="", help="公開先と同じ名前を書いたときだけ送信し、手動承認つきで公開する")
+    c.add_argument("--update-from", default="", help="公開中の版を更新するとき: 今の revision（違えば止まる）")
+    c.add_argument("--old-tag", default="", help="今の版に付けるタグ")
+    c.add_argument("--tag", default="", help="新しい版に付けるタグ")
     return p
 
 

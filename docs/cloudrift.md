@@ -85,6 +85,18 @@ VM を作り直した場合は、先に `scripts/remote sync`、`bootstrap`、`r
 
 ジョブの状態: `done` 完了 / `paused` 上限に達して中断（再開可） / `stopped` 手動停止 / `failed` 失敗 / `lost` 監視と本体が消えた
 
+### 一部だけを訳し直す
+
+`fixes.json` は `{"<unit_id>": "<誤りの種類>"}` です。種類は `src/jfd/data/fixes.toml` にあり、`meaning:2` のように回数を付けると別の訳を試します。
+入力文が同じ単位は、前の設定（`summary.json` の `config_hash`）の訳を引き継ぎます。
+
+```bash
+scripts/remote run fix1 --resume v11 -- jfd translate --model gemma-4-31b-it --run {run} \
+    --fixes <サーバー上の fixes.json> --carry-from <前の config_hash> --max-hours 1.5
+```
+
+原典の取得が 429（回数制限）で止まる場合は、Mac の `data/work` を送ってハッシュを照合すれば、取得と前処理を省けます。
+
 ## 5. 認証情報
 
 - `.env`（CloudRift の API キー）は Mac だけに置き、送信しません。

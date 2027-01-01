@@ -74,3 +74,14 @@ def test_foreign_characters_mixed_into_japanese_are_retried(src, out):
 ])
 def test_characters_from_source_or_normal_japanese_are_not_foreign(src, out):
     assert "foreign" not in flags(src, out)
+
+
+def test_completed_sentence_after_an_interruption_is_flagged():
+    from jfd import checks
+
+    f = lambda src, out, cut=True: "cut_completed" in checks.check(src, out, was_cut=cut).flags  # noqa: E731
+    assert f("The cheapest ticket", "一番安い切符です。")
+    assert not f("The cheapest ticket", "一番安い切符は")
+    assert not f("The cheapest ticket", "一番安い切符は…")
+    assert not f("I'm sorry.", "ごめんなさい。")
+    assert not f("The cheapest ticket", "一番安い切符です。", cut=False)

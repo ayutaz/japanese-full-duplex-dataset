@@ -165,3 +165,17 @@ def test_drafter_is_pinned_and_fetched_with_the_model(monkeypatch):
     assert got == [(spec["model"], spec["revision"])] and len(spec["revision"]) == 40
     registry.fetch_drafter(registry.load("qwen-mt-lumen"))
     assert len(got) == 1
+
+
+def test_fixes_carry_over_the_previous_run(raw):
+    work = raw / "work"
+    run("prepare", "--raw", raw / "raw", "--work", work, "--revision", "rev", "--workers", 1)
+    run("translate", "--work", work, "--model", "mock", "--run", raw / "run")
+    old = json.loads((raw / "run" / "summary.json").read_text())
+    uid = json.loads((raw / "run" / "results.jsonl").read_text().splitlines()[0])["turns"][0]["turn_id"] + "#s0"
+    (raw / "fixes.json").write_text(json.dumps({uid: "number"}))
+    assert run("translate", "--work", work, "--model", "mock", "--run", raw / "run", "--fixes", raw / "fixes.json",
+               "--carry-from", old["config_hash"]) == 0
+    new = json.loads((raw / "run" / "summary.json").read_text())
+    assert new["config_hash"] != old["config_hash"] and new["config"]["fixes_hash"]
+    assert new["stats"]["fixed"] == 1 and new["stats"]["carried"] > new["stats"]["units"]

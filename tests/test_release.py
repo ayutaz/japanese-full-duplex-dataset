@@ -158,3 +158,58 @@ def test_community_is_turned_off_through_the_settings_api(monkeypatch):
 
 def test_card_says_access_needs_approval():
     assert "approval" in release.EN and "承認" in release.JA
+
+
+class LiveApi(HubApi):
+    """公開済みのデータセットの代役。"""
+
+    def __init__(self, sha="old", gated="manual", private=False, **kw):
+        super().__init__(["data/train-00000.parquet"], **kw)
+        self.sha, self.gated, self.private, self.remote = sha, gated, private, {}
+
+    def dataset_info(self, repo, files_metadata=False):
+        i = super().dataset_info(repo)
+        i.sha = self.sha
+        return i
+
+    def upload_folder(self, *, parent_commit=None, delete_patterns=None, **k):
+        assert parent_commit == "old" and delete_patterns == ["data/*"]
+        return super().upload_folder(**k)
+
+    def create_tag(self, repo, *, tag, revision, repo_type, tag_message=None, exist_ok=False):
+        self.calls.append(f"tag {tag}@{revision}")
+
+
+def test_update_replaces_the_known_revision_and_keeps_the_old_one_tagged(tmp_path):
+    (tmp_path / "a.txt").write_text("x")
+    api = LiveApi()
+    assert release.update(tmp_path, "me/data", "me/data", api, old="old", old_tag="v1.0", tag="v1.1") == "abc"
+    assert api.calls == ["tag v1.0@old", "upload", "tag v1.1@abc"]
+
+
+@pytest.mark.parametrize("live", [{"sha": "other"}, {"gated": False}])
+def test_update_stops_when_the_live_data_is_not_as_expected(tmp_path, live):
+    api = LiveApi(**live)
+    with pytest.raises(release.NotApproved):
+        release.update(tmp_path, "me/data", "me/data", api, old="old", old_tag="v1.0", tag="v1.1")
+    with pytest.raises(release.NotApproved):
+        release.update(tmp_path, "me/data", "", LiveApi(), old="old", old_tag="v1.0", tag="v1.1")
+    assert api.calls == []
+
+
+def test_update_reports_files_that_did_not_arrive(tmp_path):
+    (tmp_path / "a.txt").write_text("x")
+    api = LiveApi(lose="a.txt")
+    with pytest.raises(release.NotApproved, match="a.txt"):
+        release.update(tmp_path, "me/data", "me/data", api, old="old", old_tag="v1.0", tag="v1.1")
+
+
+@pytest.mark.parametrize("lang", ["ja", "en"])
+def test_card_shows_models_as_a_readable_list(lang):
+    stats = {"events": dict.fromkeys(("backchannel", "barge_in", "tool_call", "tool_error", "quiet", "small_talk"), 1),
+             "split": {"train": 1}, "source_revision": "rev"}
+    info = {"published": 1, "quarantined": 0, "code_version": "0",
+            "models": [{"id": "google/gemma-4-31B-it", "revision": "r", "license": "Apache-2.0", "conversations": 7}]}
+    c = release.card(stats, info, lang)
+    assert "- [google/gemma-4-31B-it](https://huggingface.co/google/gemma-4-31B-it) revision `r` (Apache-2.0): 7" in c
+    assert "{'id'" not in c

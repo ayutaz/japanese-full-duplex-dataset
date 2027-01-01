@@ -31,6 +31,7 @@ class RunConfig:
     max_active: int = 4096
     precision: str = "bf16"
     reply_prefix: str = ""
+    fixes_hash: str = ""
 
     def replace(self, **kw) -> RunConfig:
         return dataclasses.replace(self, **kw)
@@ -41,7 +42,7 @@ class RunConfig:
                 "max_context": self.max_context, "params": self.params, "retry_params": self.retry_params,
                 "max_history": self.max_history, "max_attempts": self.max_attempts, "precision": self.precision,
                 "prompt_hash": prompts.PROMPT_HASH, "checks_version": checks.VERSION,
-                **({"reply_prefix": self.reply_prefix} if self.reply_prefix else {})}
+                **{k: v for k in ("reply_prefix", "fixes_hash") if (v := getattr(self, k))}}
 
     @property
     def config_hash(self) -> str:
@@ -100,17 +101,32 @@ def schedule(convs: list[dict]) -> list[dict]:
 
 
 def translate(convs: list[dict], backend, store: Store, cfg: RunConfig, *, retry_failed: bool = False,
+              fixes: dict[str, str] | None = None, carry_from: str = "",
               should_stop: Callable[[], bool] = lambda: False,
               progress: Callable[[dict], None] = lambda d: None, flush_sec: float = 1.0) -> Result:
-    """終わった単位から順に、その会話の次の単位を投入する。他の会話の終了は待たない。"""
+    """終わった単位から順に、その会話の次の単位を投入する。他の会話の終了は待たない。
+
+    fixes: 注意書きを足して訳し直す単位（unit_id → 誤りの種類）。
+    carry_from: 前の設定の config_hash。入力文が同じ単位は、その訳を検査し直して引き継ぐ。
+    """
     tok, res = backend.tokenizer, Result()
     engine = backend if hasattr(backend, "submit") else _Batches(backend)
     stats = {"generated_tokens": 0, "prompt_tokens": 0, "units": 0, "cached": 0, "first_pass_flagged": 0,
-             "retried_units": 0, "failed_units": 0, "generate_sec": 0.0}
+             "retried_units": 0, "failed_units": 0, "carried": 0, "fixed": 0, "generate_sec": 0.0}
+    fixes = dict(fixes or {})
+    for f in fixes.values():
+        prompts.FIXES[f.partition(":")[0]]  # 種類の書き間違いは、生成を始める前に止める
     src_limit = cfg.max_context // 5
 
     def fits(s: str) -> bool:
         return tok.count(s) <= src_limit
+
+    def plan(c: dict) -> _Job:
+        us = units.plan_units(c, fits)
+        return _Job(c, [dataclasses.replace(u, fix=fixes[u.unit_id]) if u.unit_id in fixes else u for u in us])
+
+    if fixes and (unknown := fixes.keys() - {u.unit_id for c in convs for u in units.plan_units(c, fits)}):
+        raise ValueError(f"対象の会話にない単位が {len(unknown)} 件あります: {sorted(unknown)[:3]}")
 
     queue = deque(convs)
     active: dict[str, _Job] = {}
@@ -120,7 +136,7 @@ def translate(convs: list[dict], backend, store: Store, cfg: RunConfig, *, retry
     def advance(job: _Job) -> None:
         """次に生成が必要な単位を投入する。会話が終わっていれば結果に移す。"""
         cid = job.conv["conversation_id"]
-        todo = _advance(job, tok, store, cfg, retry_failed, stats)
+        todo = _advance(job, tok, store, cfg, retry_failed, stats, carry_from, rows)
         if todo == "failed":
             u = job.units[job.i]
             res.quarantined[cid] = {"unit_id": u.unit_id, "flags": store_info(store, job, tok, cfg)["flags"]}
@@ -128,7 +144,7 @@ def translate(convs: list[dict], backend, store: Store, cfg: RunConfig, *, retry
             res.done[cid] = assemble(job.conv, job.units, job.out, cfg)
         else:
             job.task = _Task(*todo)
-            engine.submit(cid, job.task.prompt, _params(cfg, 0))
+            engine.submit(cid, job.task.prompt, _params(cfg, int(job.units[job.i].fix.partition(":")[2] or 0)))
             active[cid] = job
             return
         active.pop(cid, None)
@@ -140,6 +156,7 @@ def translate(convs: list[dict], backend, store: Store, cfg: RunConfig, *, retry
         t.add(g)
         n, retry = t.attempts, t.best.retry
         stats["units"] += n == 1
+        stats["fixed"] += n == 1 and bool(t.prompt.unit.fix)
         stats["first_pass_flagged"] += n == 1 and retry
         if retry and n < cfg.max_attempts and (again := _next(t, tok, cfg)):
             stats["retried_units"] += n == 1
@@ -167,7 +184,7 @@ def translate(convs: list[dict], backend, store: Store, cfg: RunConfig, *, retry
         while not should_stop():
             while queue and len(active) < cfg.max_active:
                 c = queue.popleft()
-                advance(_Job(c, units.plan_units(c, fits)))
+                advance(plan(c))
             if not active:
                 break
             for cid, g in engine.poll():
@@ -212,7 +229,8 @@ class _Task:
     def add(self, g: Generation) -> None:
         p = self.prompt
         text = checks.clean(p.masked_src, g.text)
-        r = checks.check(p.masked_src, text, kind=p.unit.kind, finish_reason=g.finish_reason)
+        r = checks.check(p.masked_src, text, kind=p.unit.kind, finish_reason=g.finish_reason,
+                         was_cut=p.unit.was_cut)
         self.attempts += 1
         self.first = self.first or r
         if self.best is None or r.score < self.best.score:
@@ -227,21 +245,33 @@ def _prompt_and_key(job: _Job, tok, cfg: RunConfig):
     u = job.units[job.i]
     p = prompts.build(u, job.history, tok, adapter=cfg.adapter, max_context=cfg.max_context,
                       max_history=cfg.max_history)
+    return p, _key(job, u, cfg.config_hash, p)
+
+
+def _key(job: _Job, u: units.Unit, config_hash: str, p) -> str:
     h = hashlib.sha256()
-    for part in (job.conv["source_revision"], u.unit_id, cfg.config_hash, p.text):
+    for part in (job.conv["source_revision"], u.unit_id, config_hash, p.text, *([u.fix] if u.fix else [])):
         h.update(part.encode() + b"\0")
-    return p, h.hexdigest()
+    return h.hexdigest()
 
 
 def store_info(store: Store, job: _Job, tok, cfg: RunConfig) -> dict:
     return store.get(_prompt_and_key(job, tok, cfg)[1])[2]
 
 
-def _advance(job: _Job, tok, store: Store, cfg: RunConfig, retry_failed: bool, stats: dict):
+def _advance(job: _Job, tok, store: Store, cfg: RunConfig, retry_failed: bool, stats: dict,
+             carry_from: str, rows: list[tuple]):
     """保存済みの単位を進め、次に生成が必要な (prompt, key) を返す。"""
     while job.i < len(job.units):
         p, key = _prompt_and_key(job, tok, cfg)
-        hit = store.get(key)
+        hit, u = store.get(key), job.units[job.i]
+        if hit is None and carry_from and not u.fix:
+            old = store.get(_key(job, u, carry_from, p))
+            if old and old[0] == "done":
+                flags = checks.check(u.src, old[1], kind=u.kind, was_cut=u.was_cut).flags
+                hit = (old[0], old[1], old[2] | {"flags": flags})
+                rows.append((key, job.conv["conversation_id"], u.unit_id, *hit))
+                stats["carried"] += 1
         if hit is None or (hit[0] == "failed" and retry_failed):
             return p, key
         if hit[0] == "failed":

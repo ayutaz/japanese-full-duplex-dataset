@@ -235,3 +235,78 @@ def test_output_that_runs_on_is_retried_without_history(tmp_path):
     late = r.done["c0"]["turns"][-1]
     assert late["provenance"]["n_history"] == 0 and late["provenance"]["attempts"] == 2
     assert late["provenance"]["first_pass_flags"] == ["multiline"] and "multiline" not in late["quality_flags"]
+
+
+def fix_target(c, i=4):
+    """訳し直す単位と、その後ろで文脈が変わる単位を選びやすい発話。"""
+    from jfd import units
+
+    return next(u.unit_id for u in units.plan_units(c) if u.anchor_turn_id == c["turns"][i]["turn_id"])
+
+
+class Recorder(MockBackend):
+    """注意書きの付いた単位だけ、別の訳を返す。"""
+
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def generate(self, prompts, params):
+        self.seen += [(p.unit.unit_id, p.text, params) for p in prompts]
+        return [Generation("なおした訳ない5。" if p.unit.fix else g.text, g.finish_reason, g.n_tokens)
+                for p, g in zip(prompts, super().generate(prompts, params), strict=True)]
+
+
+def test_only_fixed_units_and_changed_contexts_are_retranslated(tmp_path):
+    cs = convs()
+    old = run(tmp_path, MockBackend(), cs)
+    uid, new_cfg, b = fix_target(cs[0]), CFG.replace(fixes_hash="h"), Recorder()
+    new = run(tmp_path, b, cs, new_cfg, fixes={uid: "meaning"}, carry_from=CFG.config_hash)
+    ids = [i for i, _, _ in b.seen]
+    assert ids[0] == uid and all(i.startswith("c0") for i in ids)
+    assert "misunderstood" in b.seen[0][1] and all("misunderstood" not in t for _, t, _ in b.seen[1:])
+    assert new.done["c0"]["turns"][4]["text_ja"] != old.done["c0"]["turns"][4]["text_ja"]
+    assert new.done["c0"]["turns"][3] == old.done["c0"]["turns"][3]
+    assert new.done["c1"]["turns"] == old.done["c1"]["turns"]
+    assert new.done["c1"]["translation"]["config_hash"] == new_cfg.config_hash
+    assert new.stats["carried"] > 0 and new.stats["fixed"] == 1
+
+
+def test_fixing_again_reuses_everything_already_carried(tmp_path):
+    cs = convs()
+    run(tmp_path, MockBackend(), cs)
+    uid, cfg = fix_target(cs[0]), CFG.replace(fixes_hash="h")
+    first = run(tmp_path, Recorder(), cs, cfg, fixes={uid: "meaning"}, carry_from=CFG.config_hash)
+    b = Recorder()
+    assert run(tmp_path, b, cs, cfg, fixes={uid: "meaning"}, carry_from=CFG.config_hash).done == first.done
+    assert b.seen == []
+
+
+def test_second_round_of_a_fix_samples_another_translation(tmp_path):
+    cs, cfg = convs(1), CFG.replace(fixes_hash="h", retry_params={"temperature": 0.7})
+    b = Recorder()
+    run(tmp_path, b, cs, cfg, fixes={fix_target(cs[0]): "number:2"})
+    params = {i: p for i, _, p in b.seen}
+    assert params[fix_target(cs[0])] == {"temperature": 0.7, "seed": 2}
+    assert params[fix_target(cs[0], 0)] == {}
+
+
+def test_unknown_fix_is_an_error(tmp_path):
+    cs = convs(1)
+    with pytest.raises(ValueError):
+        run(tmp_path, Recorder(), cs, fixes={"nowhere": "meaning"})
+    with pytest.raises(KeyError):
+        run(tmp_path, Recorder(), cs, fixes={fix_target(cs[0]): "typo"})
+
+
+def test_carried_translations_are_checked_again(tmp_path, monkeypatch):
+    cs = convs(1)
+    run(tmp_path, MockBackend(), cs)
+    monkeypatch.setattr(pipeline.checks, "check", lambda *a, **k: pipeline.checks.CheckResult(["negation"]))
+    r = run(tmp_path, Recorder(), cs, CFG.replace(fixes_hash="h"), carry_from=CFG.config_hash)
+    assert r.done["c0"]["turns"][0]["quality_flags"] == ["negation"]
+
+
+def test_config_without_fixes_keeps_its_hash():
+    assert "fixes_hash" not in CFG.identity()
+    assert CFG.replace(fixes_hash="h").config_hash != CFG.config_hash

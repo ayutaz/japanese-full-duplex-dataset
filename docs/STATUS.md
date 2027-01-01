@@ -14,18 +14,30 @@
 - `jfd verify` のエラー 0 件。[Hugging Face](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) に公開（revision `576df4fb0fec`）。再取得した 11 ファイルのハッシュが一致し、`datasets` で 2,864 / 100 / 100 件を読めた。ログインなしではデータを取れず、コミュニティは無効
 - VM は終了済み。利用は 8 時間 47 分、約 $17.5（比較と検証を含む）
 
-## 残っている印（`quality_flags`）
-`negation` 596、`number` 528、`anchor_needs_review` 60、`foreign` 4（再生成しても他言語の文字が残った発話）。前の 3 つは誤検出を含む。
+## v1.1（2027-01-01）
+- 警告の付いた訳と、切れた発話が文として閉じた訳の計 1,303 件を Claude Code で判定し、231 件を誤りとした（残りは警告の誤検出）。代わりの訳は書いていない
+- 該当する 231 単位と、文脈が変わる後続の単位を、CloudRift の Gemma 4 31B（量子化なし）で訳し直した。該当単位だけ誤りの種類に応じた注意書きを足し、2 回目以降は乱数を変えた。3 回繰り返し、途中で見つかった 6 単位も加えた
+- v1.0 から変わった訳は 195 会話の 2,440 件。英語・ID・時刻は全件同じ。隔離 0 件、`jfd verify` のエラー 0 件
+- 判定で残った誤りは 71 件。36 件は切れた発話の軽い先取りで、意味に関わるものは 35 件（重いもの 19 件）
+- 文脈だけが変わった訳から無作為に選んだ 120 件では、軽い誤訳が 4 件（3.3%）。警告のない発話にも、同じくらいの誤訳があると考えられる
+- [Hugging Face](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) を更新（revision `91fe7de6a00b`、タグ `v1.1`）。前の版はタグ `v1.0` で読める
+- VM は 89 分、約 $3 で終了済み。`scripts/remote` の check / sync / bootstrap / run / status / logs / pull / restore を本番で使った
+
+## 残っている印（`quality_flags`、v1.1）
+`negation` 590、`number` 524、`anchor_needs_review` 60、`cut_completed` 9、`foreign` 1。v1.0 の判定では、`negation` と `number` の 9 割以上が誤検出だった。
 
 ## 分かっている弱点
-- 専門用語の誤訳が一部残る。割り込みで切れた発話が、日本語では文として完結したり、内容の一部が抜けたりすることがある
+- 専門用語の誤訳が一部残る。切れた発話で、次の語を少し先取りする訳がある
 - 相づちの約 4 割が「なるほど。」に偏る（原文の相づちも 26 種類だけ）
-- 人による全件の確認はしていない
+- 判定は自動で、人による全件の確認はしていない
 
 ## まだのこと
-- `scripts/remote bootstrap` / `run` での本番実行（今回は SSH で直接起動した）
-- 他の人の利用申請を承認して取得できるかの確認
+- 他の人の利用申請を承認して取得できるかの確認。Mac の Hugging Face のログインには申請一覧を読む権限がないので、承認は設定画面で行う
+  1. 別のアカウントで[データセットのページ](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text)を開き、利用を申請する
+  2. 所有者がデータセットの Settings にある申請一覧で承認する
+  3. 別のアカウントで `hf auth login` を実行し、README の読み込み例で 2,864 件を読めることを確かめる
+- 次の段階: 日本語の音声版の試作（10 会話 → 100 会話）。始める前に、用途と声の選び方を決める
 
 ## 公開に使ったファイル（Mac のみ、git 管理外）
-- `data/runs/full3/`: 翻訳結果と途中状態（`data/runs/full/` は訳し直す前）
-- `data/release/v1-final/`: 公開したファイル
+- v1.1: `data/runs/v11/`（結果と途中状態）、`data/release/v1.1/`（公開したファイル）
+- v1.0: `data/runs/full3/`、`data/release/v1-final/`

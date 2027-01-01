@@ -8,11 +8,11 @@ from dataclasses import dataclass
 
 from jfd.numbers import missing_numbers
 
-VERSION = "3"
+VERSION = "4"
 # 解消しなければ隔離する。
 FATAL = {"empty", "truncated", "script", "chinese", "repetition", "prompt_leak", "placeholder", "multiline"}
 # 再生成を試すが、残っても警告として公開データの品質フラグに載せる。
-RETRY = FATAL | {"number", "length", "foreign"}
+RETRY = FATAL | {"number", "length", "foreign", "cut_completed"}
 
 _NEG_EN = re.compile(r"\b(?:not|never|nothing|nobody|none|cannot|without)\b|n['’]t\b", re.I)
 _NEG_EN_IDIOM = re.compile(r"(?:why|do|did|does|is|are|was|were|wo|ca|could|would|should)n['’]t\s+(?:you|we|it|they|he|"
@@ -25,6 +25,9 @@ _KANA = re.compile(r"[ぁ-んァ-ヶー]")
 _HAN = re.compile(r"[\u3400-\u9fff]")
 # 日本語の文に混ざらない文字（キリル、ヘブライ、アラビア、インド系、タイ、ハングル）と文字化け。
 _FOREIGN = re.compile(r"[\u0400-\u052f\u0590-\u06ff\u0900-\u0e7f\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\ufffd]")
+
+_SENTENCE_END = re.compile(r"[.!?…][\"'”’)]*\s*$")
+_SENTENCE_END_JA = re.compile(r"[。！？!?][」』）)]*\s*$")
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,8 @@ def _repeats(s: str) -> bool:
     return bool(m) and len(m.group(0)) >= 24
 
 
-def check(src: str, out: str, *, kind: str = "turn", finish_reason: str = "stop") -> CheckResult:
+def check(src: str, out: str, *, kind: str = "turn", finish_reason: str = "stop",
+          was_cut: bool = False) -> CheckResult:
     if not out.strip():
         return CheckResult(["empty"])
     f: list[str] = []
@@ -101,6 +105,9 @@ def check(src: str, out: str, *, kind: str = "turn", finish_reason: str = "stop"
         f.append("chinese")
     if has_foreign(src, out):
         f.append("foreign")
+
+    if was_cut and not _SENTENCE_END.search(src) and _SENTENCE_END_JA.search(out):
+        f.append("cut_completed")
 
     limit = 12 if kind == "backchannel" else max(14, 1.2 * len(src) + 8)
     if len(out) > limit or (len(src) >= 40 and len(out) < 0.15 * len(src)):

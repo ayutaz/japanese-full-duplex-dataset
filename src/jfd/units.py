@@ -21,6 +21,7 @@ class Unit:
     bc_kind: str | None = None
     heard_en: str | None = None
     event_id: str | None = None
+    fix: str = ""  # 訳し直す単位だけ: 誤りの種類（data/fixes.toml）。2 回目以降は「種類:回数」
 
 
 def boundary_kind(text: str) -> str:

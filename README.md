@@ -9,7 +9,7 @@
 相づち・割り込み・ターン交替の研究に使える**英日対訳テキストデータセット**を作るためのプログラムです。
 JOSIE Labs とは無関係の非公式プロジェクトです。音声は扱いません。
 
-> **現在の状態**: 全 3,064 会話を Gemma 4 31B（量子化なし）で翻訳し、[tts-dataset/JOSIE-Live-Japanese-Text](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) で公開しました（ダウンロードは手動承認制）。詳細は [docs/STATUS.md](docs/STATUS.md)。
+> **現在の状態**: 全 3,064 会話を Gemma 4 31B（量子化なし）で翻訳し、[tts-dataset/JOSIE-Live-Japanese-Text](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) で v1.1 を公開しています（ダウンロードは手動承認制）。詳細は [docs/STATUS.md](docs/STATUS.md)。
 
 ## 対象データ
 
@@ -68,8 +68,9 @@ uv run jfd translate --model mock --run runs/mock --split test   # 模擬翻訳
 ```bash
 uv sync --frozen --group gpu
 uv run jfd download && uv run jfd prepare
-uv run jfd translate --model qwen-mt-lumen --run runs/trial --split validation --max-hours 1
+uv run jfd translate --model gemma-4-31b-it --run runs/trial --split validation --max-hours 1
 uv run jfd estimate --run runs/trial --usd-per-hour 1.99
+uv run jfd translate --model gemma-4-31b-it --run runs/full --max-hours 8
 uv run jfd export --run runs/full --out runs/full/release
 uv run jfd verify --release runs/full/release
 uv run jfd release --release runs/full/release    # dry-run。--confirm を付けない限り送信しない
@@ -77,15 +78,16 @@ uv run jfd release --release runs/full/release    # dry-run。--confirm を付�
 
 Mac から CloudRift を操作する手順は [docs/cloudrift.md](docs/cloudrift.md) にあります。
 
-## 翻訳モデルの候補
+## 翻訳モデル
 
-| モデル | ライセンス | 状態 |
+| モデル | ライセンス | 結果 |
 |---|---|---|
-| [Qwen-MT-Lumen](https://huggingface.co/ATH-MaaS/Qwen-MT-Lumen) | Apache-2.0 | 比較待ち |
-| [Gemma 4 31B](https://huggingface.co/google/gemma-4-31B-it) | Apache-2.0 | 比較待ち |
-| [Qingqiu-MT-9B](https://huggingface.co/WPS-Qingqiu/Qingqiu-MT-9B) | Apache-2.0 | 比較待ち |
+| [Qwen-MT-Lumen](https://huggingface.co/ATH-MaaS/Qwen-MT-Lumen) | Apache-2.0 | 比較のみ |
+| [Gemma 4 31B](https://huggingface.co/google/gemma-4-31B-it) | Apache-2.0 | **採用**（量子化なし） |
+| [Qingqiu-MT-9B](https://huggingface.co/WPS-Qingqiu/Qingqiu-MT-9B) | Apache-2.0 | 比較のみ |
+| [LLM-jp-4.2-8B](https://huggingface.co/llm-jp/llm-jp-4.2-8b-thinking) | Apache-2.0 | 比較のみ |
 
-外部の翻訳・LLM API は使いません。採用しなかったモデルと理由は [docs/licensing.md](docs/licensing.md) にあります。
+比較の方法と点数は [docs/comparison.md](docs/comparison.md) にあります。外部の翻訳・LLM API は使いません。採用しなかったモデルと理由は [docs/licensing.md](docs/licensing.md) にあります。
 
 ## Claude Code で開発する場合
 

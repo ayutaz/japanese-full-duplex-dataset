@@ -69,13 +69,36 @@ def upload(folder: Path, repo: str, confirm: str, api) -> str:
     # 申請なしで取れる時間を作らないよう、手動承認を確かめてから公開する。
     api.update_repo_settings(repo, repo_type="dataset", gated="manual")
     disable_community(api, repo)
-    info = api.dataset_info(repo, files_metadata=True)
-    remote = {s.rfilename: s.size for s in info.siblings}
-    bad = [f["path"] for f in plan(folder) if remote.get(f["path"]) != f["size"]]
+    info, bad = _missing(api, repo, folder)
     if bad or info.gated != "manual":
         raise NotApproved(f"{repo} は非公開のままです。ファイルの不一致: {bad}、申請の設定: {info.gated}")
     api.update_repo_settings(repo, repo_type="dataset", private=False)
     return oid
+
+
+def update(folder: Path, repo: str, confirm: str, api, old: str, old_tag: str, tag: str) -> str:
+    """公開中の版を、想定した revision のときだけ 1 コミットで置き換える。前の版は履歴とタグに残る。"""
+    if confirm != repo:
+        raise NotApproved("dry-run で終了しました。更新するには --confirm に公開先と同じ名前を指定してください")
+    if not (old_tag and tag):
+        raise NotApproved("前の版と新しい版のタグを指定してください")
+    live = api.dataset_info(repo)
+    if live.sha != old or live.gated != "manual":
+        raise NotApproved(f"{repo} は想定と違います（revision {live.sha}、申請の設定 {live.gated}）。更新しません")
+    api.create_tag(repo, tag=old_tag, revision=old, repo_type="dataset", exist_ok=True)
+    oid = api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(folder), parent_commit=old,
+                            delete_patterns=["data/*"], commit_message=f"Release {tag}").oid
+    info, bad = _missing(api, repo, folder)
+    if bad or info.gated != "manual":
+        raise NotApproved(f"更新後の確認に失敗しました。ファイルの不一致: {bad}、申請の設定: {info.gated}")
+    api.create_tag(repo, tag=tag, revision=oid, repo_type="dataset")
+    return oid
+
+
+def _missing(api, repo: str, folder: Path):
+    info = api.dataset_info(repo, files_metadata=True)
+    remote = {s.rfilename: s.size for s in info.siblings}
+    return info, [f["path"] for f in plan(folder) if remote.get(f["path"]) != f["size"]]
 
 
 def disable_community(api, repo: str) -> None:
@@ -108,7 +131,7 @@ def card(stats: dict, info: dict, lang: str) -> str:
     e, s = stats["events"], {"train": 0, "validation": 0, "test": 0, **stats["split"]}
     models = "\n".join(f"- [{m['id']}](https://huggingface.co/{m['id']}) revision `{m['revision']}` "
                        f"({m['license']}): {m['conversations']}" for m in info["models"])
-    v = {"models": models, "src": SOURCE, "cc": CC, "rev": stats["source_revision"], **info, **e, **s}
+    v = {**info, **e, **s, "models": models, "src": SOURCE, "cc": CC, "rev": stats["source_revision"]}
     return JA.format(**v) if lang == "ja" else FRONT + EN.format(**v)
 
 
@@ -142,6 +165,11 @@ left out; look them up in the original by `conversation_id`.
 
 ## Translation models (conversations)
 {models}
+
+## Versions
+- `v1.1`: turns that an automatic review (not a human one) judged wrong, and later turns whose context changed, were
+  translated again with the same model. Some errors remain. The flag `cut_completed` was added; the schema is unchanged.
+- `v1.0`: first release. Load it with `revision="v1.0"`.
 
 ## Access
 The dataset is public, but downloading requires an access request that is approved manually. Log in with
@@ -181,6 +209,11 @@ JOSIE Labs とは無関係の非公式な派生版で、音声は含みません
 
 ## 翻訳モデル（会話数）
 {models}
+
+## 版
+- `v1.1`: 自動の品質確認（人手ではない）で誤りと判定した発話と、文脈が変わった後続の発話を、同じモデルで訳し直しました。
+  一部の誤りは残っています。警告 `cut_completed` を追加しました。項目の構成は同じです。
+- `v1.0`: 最初の公開版。`revision="v1.0"` で読めます。
 
 ## 利用申請
 ページは公開していますが、ダウンロードには申請と手動の承認が必要です。承認後、`hf auth login` でログインして使います。

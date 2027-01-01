@@ -1,0 +1,9 @@
+# 誤りの見つかった単位を訳し直すときに足す注意書き。種類ごとの一般的な注意だけで、正しい訳は書かない。
+# 内容のハッシュが fixes_hash として全会話の設定に記録される。
+negation = "- An earlier translation got the polarity of this source wrong. Find every negation in the source and make sure the Japanese says yes or no exactly where the source does."
+number = "- An earlier translation got a number in this source wrong or dropped it. Keep every number, unit, date, time and order exactly, including numbers written as words."
+cut = "- The speaker was interrupted, and an earlier translation wrongly finished the sentence. The Japanese must stop in the middle, on a particle or an unfinished phrase, with no sentence-final verb form and no 。 at the end."
+omission = "- An earlier translation left out part of this source. Translate every clause, condition and reason, however small."
+addition = "- An earlier translation added something that is not in this source. Translate only what is there."
+meaning = "- An earlier translation misunderstood this source. Work out from the context who does what and what each word refers to, and use the standard Japanese term for technical words."
+foreign = "- An earlier translation contained characters of another language. Use only characters that are normal in Japanese text."

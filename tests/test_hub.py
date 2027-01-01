@@ -68,6 +68,8 @@ def test_timeout_while_reading_body_is_retried(monkeypatch):
     calls = []
 
     class Body:
+        headers = {}
+
         def __enter__(self):
             return self
 
@@ -84,3 +86,29 @@ def test_timeout_while_reading_body_is_retried(monkeypatch):
     monkeypatch.setattr(hub.time, "sleep", lambda s: None)
     assert hub.fetch_bytes("https://example.invalid/x") == b"ok"
     assert len(calls) == 3
+
+
+def test_file_list_is_fetched_again_when_the_connection_drops(monkeypatch):
+    import http.client
+
+    class Page:
+        headers = {}
+
+        def __init__(self, cut):
+            self.cut = cut
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def read(self):
+            if self.cut:
+                raise http.client.IncompleteRead(b"[", 9)
+            return b'[{"path": "README.md"}]'
+
+    pages = [Page(True), Page(False)]
+    monkeypatch.setattr(hub, "_get", lambda url: pages.pop(0))
+    monkeypatch.setattr(hub.time, "sleep", lambda s: None)
+    assert hub.list_tree("a/b", "rev") == [{"path": "README.md"}]
