@@ -1,4 +1,4 @@
-# 進捗（2027-01-01）
+# 進捗（2027-01-02）
 
 ## 済んだこと
 - 原典テキスト 3,193 ファイル（1.28GB）を取得し、全件のハッシュを照合
@@ -36,8 +36,9 @@
   1. 別のアカウントで[データセットのページ](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text)を開き、利用を申請する
   2. 所有者がデータセットの Settings にある申請一覧で承認する
   3. 別のアカウントで `hf auth login` を実行し、README の読み込み例で 2,864 件を読めることを確かめる
-- 音声版（研究者向けの公開が目的）: 100 会話の試作まで済み（[speech.md](speech.md)）。承認を得て、全 3,064 会話の作成を進めている。公開は承認を得てから
+- 音声版（研究者向けの公開が目的）: 100 会話の試作まで済み（[speech.md](speech.md)）。全 3,064 会話（597.5 時間）の作成と自動検査も済み。次は試聴 → 公開の準備 → 公開。公開は承認を得てから
 
 ## 公開に使ったファイル（Mac のみ、git 管理外）
 - v1.1: `data/runs/v11/`（結果と途中状態）、`data/release/v1.1/`（公開したファイル）
 - v1.0: `data/runs/full3/`、`data/release/v1-final/`
+- 音声版 v1（未公開）: `data/tts/full_v1/<区画>/`（41GB）、`data/tts/full_v1/listen/index.html`（試聴ページ）、`data/tts/voices_v1/`（決めた 30 声）
