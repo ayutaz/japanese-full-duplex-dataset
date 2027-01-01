@@ -9,7 +9,9 @@ license-files = ["LICENSE"]
 dependencies = [
     "huggingface-hub>=0.34",
     "jinja2>=3.1",
+    "numpy>=2.3.5",
     "pyarrow>=18",
+    "soundfile>=0.14.0",
     "tokenizers>=0.23.3,<0.24",
 ]
 
@@ -26,6 +28,15 @@ dev = [
 gpu = [
     "transformers==5.27.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
     "vllm==0.36.0 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+]
+speech = [
+    "accelerate>=1.16.0 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "nagisa>=0.3.2 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "praat-parselmouth>=0.4.7 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "pyopenjtalk-plus[onnxruntime]>=0.4.1.post11 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "torch>=2.14.0 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "torchaudio>=2.11.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "transformers==5.27.1 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 
 [build-system]

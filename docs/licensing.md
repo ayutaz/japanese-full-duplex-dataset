@@ -15,6 +15,21 @@
 重みはこのリポジトリで再配布しません。`jfd fetch --model <名前>` が上の版を取得します。
 `src/jfd/release.py` の `APPROVED` にないモデルの訳が 1 件でもあれば、公開処理は止まります。
 
+### 音声版で使うモデル
+
+| 対象 | 版 | ライセンス | 用途 |
+|---|---|---|---|
+| [Irodori-TTS v5-Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) | `041d283300ab` | MIT | 助手の声の作成 |
+| [DeNA 4 ステップ版](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-4step) | `a18e2a2f2139` | MIT | 音声の生成 |
+| [DeNA の軽いデコーダー](https://huggingface.co/dena-ai/Semantic-DACVAE-Japanese-32dim-Distilled-Decoder) | `6f0939ff6f9b` | MIT | 同上 |
+| [Irodori-TTS の公式コード](https://github.com/Aratako/Irodori-TTS) | `ee0d11b34364` | MIT | 実行環境。電子透かしを自動で入れる |
+| [Qwen3-ForcedAligner](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B-hf) | `c07281df297b` | Apache-2.0 | 語の時刻 |
+| [whisper-large-v3](https://huggingface.co/openai/whisper-large-v3)、[kana-whisper](https://huggingface.co/sbintuitions/kana-whisper) | `06f233fe06e7`、`88ecb3d79c58` | Apache-2.0、MIT | 読みの検査だけ |
+
+出力の利用を制限する記載は見つからず、2027-01-01 にユーザーが公開に使うと決定。学習に使われた音声の出所は公開されていないので、
+Dataset Card にその事実、合成音声であること、透かしが入っていることを書く。声はすべて説明文から合成し、実在の話者を複製しない。
+`src/jfd/speech/tts.py` の差し込み部分は、DeNA のモデルカード（MIT）の手順による。
+
 ## 原典についての未確認事項
 
 原典の全 3,064 会話は、`generation_config` に生成モデルとして `anthropic/claude-haiku-5-5` を記録しています

@@ -1,0 +1,151 @@
+# 声の設計。実在の話者は使わず、この説明文から合成した声を参照音声として固定する。
+# ja / en は Irodori-TTS の Voice caption。両方で候補を作り、高さと性別の判定に合うものを選ぶ。
+
+[assistant]
+sex = "F"
+ja = "20代後半の女性の声。声の高さは中くらいからやや高めで、温かく澄んだ、滑らかで聞き取りやすい声。"
+
+[uF00]
+sex = "F"
+ja = "20代前半の若い女性の声。声の高さは高めで、明るく澄んだ響き。"
+en = "A high-pitched young adult feminine voice, early twenties, with a bright, clear resonance."
+
+[uF01]
+sex = "F"
+ja = "20代の女性の声。声の高さは中くらいの高さで、落ち着いた柔らかい声。"
+en = "A mid-pitched feminine voice of a woman in her twenties, calm and soft."
+
+[uF02]
+sex = "F"
+ja = "30代の女性の声。声の高さはやや低めで、温かみのある滑らかな声。"
+en = "A low-to-mid pitched feminine voice of a woman in her thirties, warm and smooth."
+
+[uF03]
+sex = "F"
+ja = "30代の女性の声。声の高さは高めで、はきはきとした通る声。"
+en = "A high-pitched feminine voice of a woman in her thirties, crisp and resonant."
+
+[uF04]
+sex = "F"
+ja = "40代の女性の声。声の高さは中くらいの高さで、知的で乾いた響き。"
+en = "A mid-pitched feminine voice of a woman in her forties, intelligent, with a dry resonance."
+
+[uF05]
+sex = "F"
+ja = "40代の女性の声。声の高さは低めで、少しハスキーな声。"
+en = "A low-pitched feminine voice of a woman in her forties, slightly husky."
+
+[uF06]
+sex = "F"
+ja = "50代の女性の声。声の高さは中くらいの高さで、おおらかで厚みのある声。"
+en = "A mid-pitched mature feminine voice of a woman in her fifties, full and relaxed."
+
+[uF07]
+sex = "F"
+ja = "60代の女性の声。声の高さはやや低めで、穏やかで少しかすれた声。"
+en = "A low-to-mid pitched feminine voice of a woman in her sixties, gentle and slightly raspy."
+
+[uF08]
+sex = "F"
+ja = "70代の高齢の女性の声。声の高さは高めで、細く優しい声。"
+en = "A high-pitched elderly feminine voice, in her seventies, thin and kind."
+
+[uF09]
+sex = "F"
+ja = "10代後半の女の子の声。声の高さは高めで、元気で軽い声。"
+en = "A high-pitched youthful feminine voice, late teens, energetic and light."
+
+[uF10]
+sex = "F"
+ja = "20代の女性の声。声の高さは低めで、息の混じった静かな声。"
+en = "A low-pitched feminine voice of a woman in her twenties, breathy and quiet."
+
+[uF11]
+sex = "F"
+ja = "30代の女性の声。声の高さは中くらいの高さで、鼻にかかった甘めの声。"
+en = "A mid-pitched feminine voice of a woman in her thirties, slightly nasal and sweet."
+
+[uF12]
+sex = "F"
+ja = "20代後半の女性の声。声の高さはやや高めで、きりっとした明瞭な声。"
+en = "A mid-high pitched feminine voice of a woman in her late twenties, sharp and articulate."
+
+[uF13]
+sex = "F"
+ja = "50代の女性の声。声の高さは低めで、深く響く声。"
+en = "A low-pitched, deep feminine voice of a woman in her fifties, resonant."
+
+[uM00]
+sex = "M"
+ja = "20代前半の若い男性の声。声の高さは中くらいの高さで、明るい声。"
+en = "A low-to-mid pitched young adult masculine voice, a man in his early twenties, bright and friendly."
+
+[uM01]
+sex = "M"
+ja = "20代の男性の声。声の高さは中くらいの高さで、自然で素朴な声。"
+en = "A mid-pitched masculine voice of a man in his twenties, natural and plain."
+
+[uM02]
+sex = "M"
+ja = "30代の男性の声。声の高さは低めで、深く落ち着いた声。"
+en = "A deep, low-pitched masculine voice of a man in his thirties, calm."
+
+[uM03]
+sex = "M"
+ja = "30代の男性の声。声の高さは中くらいの高さで、はっきりした滑らかな声。"
+en = "A mid-pitched masculine voice of a man in his thirties, clear and smooth."
+
+[uM04]
+sex = "M"
+ja = "40代の男性の声。声の高さは低めで、少しざらついた渋い声。"
+en = "A low-pitched masculine voice of a man in his forties, slightly gravelly."
+
+[uM05]
+sex = "M"
+ja = "40代の男性の声。声の高さはやや高めで、親しみやすい明るい声。"
+en = "A mid-pitched masculine voice of a man in his forties, friendly and bright."
+
+[uM06]
+sex = "M"
+ja = "50代の男性の声。声の高さは低めで、胸に響く太い声。"
+en = "A deep, low-pitched masculine voice of a man in his fifties, with full chest resonance."
+
+[uM07]
+sex = "M"
+ja = "60代の男性の声。声の高さは中くらいの高さで、かすれた穏やかな声。"
+en = "A low-to-mid pitched masculine voice of a man in his sixties, husky and gentle."
+
+[uM08]
+sex = "M"
+ja = "70代の高齢の男性の声。声の高さはやや高めで、しわがれた声。"
+en = "A mid-pitched elderly masculine voice, in his seventies, raspy."
+
+[uM10]
+sex = "M"
+ja = "20代後半の男性の声。声の高さは低めで、落ち着いた素直な声。"
+en = "A low-pitched masculine voice of a man in his late twenties, steady, clear and relaxed."
+
+[uM11]
+sex = "M"
+ja = "30代の男性の声。声の高さは中くらいの高さで、軽快な声。"
+en = "A low-to-mid pitched masculine voice of a man in his thirties, brisk and cheerful."
+
+[uM12]
+sex = "M"
+ja = "40代の男性の声。声の高さは中くらいの高さで、知的で乾いた声。"
+en = "A mid-pitched masculine voice of a man in his forties, intelligent, with a dry resonance."
+
+[uM13]
+sex = "M"
+ja = "50代の男性の声。声の高さはやや高めで、鼻にかかった声。"
+en = "A mid-pitched masculine voice of a man in his fifties, nasal."
+
+[uM14]
+sex = "M"
+ja = "20代の男性の声。声の高さはとても低めで、重く太い声。"
+en = "A very deep, low-pitched masculine voice of a man in his twenties, thick and heavy."
+
+[uF14]
+sex = "F"
+ja = "30代後半の女性の声。声の高さは中くらいの高さで、朗らかで温かい声。"
+en = "A mid-pitched feminine voice of a woman in her late thirties, cheerful and warm."
