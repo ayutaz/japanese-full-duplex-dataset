@@ -79,3 +79,22 @@ uM10 を作り直したのは試作のあとなので、`pilot100` の uM10 の�
 | 電子透かし | 学習用 4 区画から選んだ 472 区間。1 区画（118 区間）は全部で検出。残り 354 区間は、通常の解析で 284 を検出し、外れた 70 のうち 36 を位置をずらして再解析して 35 で検出（34 は未解析） |
 
 人による全件の試聴と、語の時刻の人手による確認はしていない。
+
+## 公開
+
+公開先は `tts-dataset/JOSIE-Live-Japanese-Speech`（手動承認制、コミュニティは無効）。形式は音声を埋め込んだ Parquet で、
+1 行 = 1 会話。項目の説明は Dataset Card（`src/jfd/data/speech_card_*.md`）にある。
+
+```bash
+uv run python -m jfd.speech.release write <配布フォルダ> --work data/tts/full_v1 --text data/release/v1.1 --text-revision <テキスト版の revision>
+uv run python -m jfd.speech.release check <配布フォルダ> --text data/release/v1.1   # 全件を読み直して照合し、説明文とハッシュを書く
+# 承認を得てから。非公開で作成 → 送信 → 手動承認とコミュニティ無効 → 一致を確認 → public
+uv run python -m jfd.speech.release upload <配布フォルダ> --tag v1.0 --confirm tts-dataset/JOSIE-Live-Japanese-Speech
+```
+
+`check` に通った内容から 1 バイトでも変わると `upload` は止まる。
+
+無料の組織では、非公開データは合計 100GB まで。`upload` がこの上限で止まったら、承認を得てから `upload` を `resume` に変えて実行する。
+手動承認とコミュニティ無効を先に設定し、公開してから足りないファイルだけを送る。失敗したら非公開に戻す。
+
+2027-01-02 に v1.0 を公開した（revision `10681adb3286`）。

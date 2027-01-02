@@ -6,10 +6,12 @@
 
 [JOSIE Labs](https://huggingface.co/josie-labs) の
 [JOSIE-Live-0-Duplex-422H](https://huggingface.co/datasets/josie-labs/JOSIE-Live-0-Duplex-422H) を日本語に翻訳し、
-相づち・割り込み・ターン交替の研究に使える**英日対訳テキストデータセット**を作るためのプログラムです。
-JOSIE Labs とは無関係の非公式プロジェクトです。音声は扱いません。
+相づち・割り込み・ターン交替の研究に使える**英日対訳テキスト**と、その訳文から合成した**日本語の対話音声**のデータセットを作るためのプログラムです。
+JOSIE Labs とは無関係の非公式プロジェクトです。原典の英語音声は扱いません。
 
-> **現在の状態**: 全 3,064 会話を Gemma 4 31B（量子化なし）で翻訳し、[tts-dataset/JOSIE-Live-Japanese-Text](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) で v1.1 を公開しています（ダウンロードは手動承認制）。詳細は [docs/STATUS.md](docs/STATUS.md)。
+> **公開中のデータ**（どちらもダウンロードは手動承認制）。詳細は [docs/STATUS.md](docs/STATUS.md)。
+> - テキスト版 v1.1: [tts-dataset/JOSIE-Live-Japanese-Text](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) — 全 3,064 会話を Gemma 4 31B（量子化なし）で翻訳
+> - 音声版 v1.0: [tts-dataset/JOSIE-Live-Japanese-Speech](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Speech) — 同じ会話の日本語の合成音声 597.5 時間（24kHz ステレオ、話者ごとに別チャンネル、語の時刻つき）
 
 ## 対象データ
 
@@ -89,6 +91,12 @@ Mac から CloudRift を操作する手順は [docs/cloudrift.md](docs/cloudrift
 
 比較の方法と点数は [docs/comparison.md](docs/comparison.md) にあります。外部の翻訳・LLM API は使いません。採用しなかったモデルと理由は [docs/licensing.md](docs/licensing.md) にあります。
 
+## 音声版
+
+訳文を Irodori-TTS（DeNA の 4 ステップ版、MIT）で読み上げ、聞き直しと声の照合で検査し、不合格は作り直してから、
+相づちと割り込みの位置を合わせてステレオに組み立てます。人がすべてを聴いて確かめたものではありません。
+手順・使ったモデル・検査の結果は [docs/speech.md](docs/speech.md) にあります。
+
 ## Claude Code で開発する場合
 
 このリポジトリを Claude Code で開くと、[CLAUDE.md](CLAUDE.md) と `.claude/` の設定が自動で働きます。
@@ -103,7 +111,8 @@ Claude Code を使わなくても、すべての処理は上のコマンドだ�
 
 ## 文書
 
-- [docs/schema.md](docs/schema.md) — 公開データの項目
+- [docs/schema.md](docs/schema.md) — 公開データの項目（テキスト版）
+- [docs/speech.md](docs/speech.md) — 音声版の作り方と検査の結果
 - [docs/licensing.md](docs/licensing.md) — 原典・モデル・コードの権利
 - [docs/comparison.md](docs/comparison.md) — モデル比較の方法と結果
 - [docs/source-stats.json](docs/source-stats.json) — 原典の再集計結果

@@ -23,6 +23,12 @@
 - [Hugging Face](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) を更新（revision `91fe7de6a00b`、タグ `v1.1`）。前の版はタグ `v1.0` で読める
 - VM は 89 分、約 $3 で終了済み。`scripts/remote` の check / sync / bootstrap / run / status / logs / pull / restore を本番で使った
 
+## 音声版 v1.0（2027-01-02）
+- 全 3,064 会話（597.5 時間）の日本語音声を Irodori-TTS（DeNA の 4 ステップ版）で作成。作り方と検査の結果は [speech.md](speech.md)
+- [Hugging Face](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Speech) に公開（revision `10681adb3286`、タグ `v1.0`、手動承認制、コミュニティは無効）。Parquet 84 ファイルと説明文で 40.3GB。送信後に全 86 ファイルのハッシュが手元と一致
+- 1 回目の送信は、組織の非公開データの上限（無料は 100GB）に当たって 75 ファイルで止まった。手動承認を先に設定して公開し、残り 11 ファイルを送った
+- 人による全件の試聴と、語の時刻の人手による確認はしていない。「要確認」の印は 135 か所
+
 ## 残っている印（`quality_flags`、v1.1）
 `negation` 590、`number` 524、`anchor_needs_review` 60、`cut_completed` 9、`foreign` 1。v1.0 の判定では、`negation` と `number` の 9 割以上が誤検出だった。
 
@@ -36,9 +42,8 @@
   1. 別のアカウントで[データセットのページ](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text)を開き、利用を申請する
   2. 所有者がデータセットの Settings にある申請一覧で承認する
   3. 別のアカウントで `hf auth login` を実行し、README の読み込み例で 2,864 件を読めることを確かめる
-- 音声版（研究者向けの公開が目的）: 100 会話の試作まで済み（[speech.md](speech.md)）。全 3,064 会話（597.5 時間）の作成と自動検査も済み。次は試聴 → 公開の準備 → 公開。公開は承認を得てから
 
 ## 公開に使ったファイル（Mac のみ、git 管理外）
 - v1.1: `data/runs/v11/`（結果と途中状態）、`data/release/v1.1/`（公開したファイル）
 - v1.0: `data/runs/full3/`、`data/release/v1-final/`
-- 音声版 v1（未公開）: `data/tts/full_v1/<区画>/`（41GB）、`data/tts/full_v1/listen/index.html`（試聴ページ）、`data/tts/voices_v1/`（決めた 30 声）
+- 音声版 v1.0: `data/release/speech-v1/`（配布データ）、`data/tts/full_v1/<区画>/`（41GB）、`data/tts/full_v1/listen/index.html`（試聴ページ）、`data/tts/voices_v1/`（決めた 30 声）

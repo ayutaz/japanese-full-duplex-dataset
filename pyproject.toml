@@ -1,6 +1,6 @@
 [project]
 name = "japanese-full-duplex-dataset"
-version = "0.2.0"
+version = "0.3.0"
 description = "JOSIE-Live-0-Duplex-422H の英日対訳テキスト版を作る再現可能なパイプライン（非公式）"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

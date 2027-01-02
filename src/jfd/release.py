@@ -95,6 +95,48 @@ def update(folder: Path, repo: str, confirm: str, api, old: str, old_tag: str, t
     return oid
 
 
+def resume(folder: Path, repo: str, confirm: str, api) -> str:
+    """非公開の容量の上限で止まった送信の続き。手動承認を確かめて公開してから、足りないファイルだけを送る。"""
+    if confirm != repo:
+        raise NotApproved("dry-run で終了しました。公開するには --confirm に公開先と同じ名前を指定してください")
+    files = plan(folder)
+    info, missing, other = _compare(api, repo, folder, files)
+    if other or not info.private:
+        raise NotApproved(f"{repo} は途中で止まった非公開データではありません。違うファイル: {other}")
+    api.update_repo_settings(repo, repo_type="dataset", gated="manual")
+    disable_community(api, repo)
+    if api.dataset_info(repo).gated != "manual":
+        raise NotApproved(f"{repo} は非公開のままです。手動承認を確認できません")
+    api.update_repo_settings(repo, repo_type="dataset", private=False)
+    try:
+        if missing:
+            api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(folder), allow_patterns=missing,
+                              commit_message=f"Release {__version__}")
+        info, missing, other = _compare(api, repo, folder, files)
+        if missing or other or info.gated != "manual":
+            raise NotApproved(f"送信後の確認に失敗しました。不足: {missing}、違い: {other}、申請の設定: {info.gated}")
+    except BaseException:
+        api.update_repo_settings(repo, repo_type="dataset", private=True)
+        raise
+    return info.sha
+
+
+def _compare(api, repo: str, folder: Path, files: list[dict]):
+    """公開先に無いファイルと、手元と中身が違う（または手元に無い）ファイル。"""
+    info = api.dataset_info(repo, files_metadata=True)
+    remote = {s.rfilename: s for s in info.siblings if s.rfilename != ".gitattributes"}
+
+    def same(f: dict, s) -> bool:
+        if s.lfs:
+            return s.lfs.sha256 == f["sha256"]
+        data = (Path(folder) / f["path"]).read_bytes()
+        return s.blob_id == hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+    local = {f["path"]: f for f in files}
+    return (info, [p for p in local if p not in remote],
+            [p for p, s in remote.items() if p not in local or not same(local[p], s)])
+
+
 def _missing(api, repo: str, folder: Path):
     info = api.dataset_info(repo, files_metadata=True)
     remote = {s.rfilename: s.size for s in info.siblings}

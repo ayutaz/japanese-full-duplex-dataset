@@ -204,6 +204,67 @@ def test_update_reports_files_that_did_not_arrive(tmp_path):
         release.update(tmp_path, "me/data", "me/data", api, old="old", old_tag="v1.0", tag="v1.1")
 
 
+class PartialApi(HubApi):
+    """容量の上限で、途中まで送って止まった非公開データセットの代役。"""
+
+    def __init__(self, folder, sent, private=True, fail=False, **kw):
+        super().__init__(["a.txt"], **kw)
+        self.private, self.fail = private, fail
+        self.remote = {f["path"]: f for f in release.plan(folder) if f["path"] in sent}
+
+    def dataset_info(self, repo, files_metadata=False):
+        sib = [type("S", (), {"rfilename": k, "size": v["size"], "blob_id": "",
+                              "lfs": type("L", (), {"sha256": v["sha256"]})}) for k, v in self.remote.items()]
+        return type("I", (), {"siblings": sib, "gated": self.gated, "private": self.private, "sha": "head"})
+
+    def upload_folder(self, *, folder_path, allow_patterns, **k):
+        self.calls.append(f"upload {allow_patterns}")
+        if self.fail:
+            raise OSError("storage limit")
+        self.remote |= {f["path"]: f for f in release.plan(folder_path)
+                        if f["path"] in allow_patterns and f["path"] != self.lose}
+
+
+@pytest.fixture
+def two_files(tmp_path):
+    (tmp_path / "a.txt").write_text("x")
+    (tmp_path / "b.txt").write_text("y")
+    return tmp_path
+
+
+def test_resume_gates_then_publishes_then_sends_only_what_is_missing(two_files, no_community):
+    api = PartialApi(two_files, {"a.txt"})
+    assert release.resume(two_files, "me/data", "me/data", api) == "head"
+    assert api.calls == ["gated=manual", "community off me/data", "private=False", "upload ['b.txt']"]
+
+
+def test_resume_stays_private_when_the_gate_does_not_hold(two_files, no_community):
+    api = PartialApi(two_files, {"a.txt"}, gate_works=False)
+    with pytest.raises(release.NotApproved, match="非公開のまま"):
+        release.resume(two_files, "me/data", "me/data", api)
+    assert api.private is True and not any(c.startswith("upload") for c in api.calls)
+
+
+def test_resume_refuses_unconfirmed_public_or_different_data(two_files, no_community):
+    changed = PartialApi(two_files, {"a.txt"})
+    changed.remote["a.txt"] = {**changed.remote["a.txt"], "sha256": "other"}
+    unknown = PartialApi(two_files, {"a.txt"})
+    unknown.remote["someone.txt"] = {"size": 1, "sha256": "z"}
+    for api, confirm in ((PartialApi(two_files, {"a.txt"}), ""), (changed, "me/data"), (unknown, "me/data"),
+                         (PartialApi(two_files, {"a.txt"}, private=False), "me/data")):
+        with pytest.raises(release.NotApproved):
+            release.resume(two_files, "me/data", confirm, api)
+        assert api.calls == []
+
+
+@pytest.mark.parametrize("broken", [{"fail": True}, {"lose": "b.txt"}])
+def test_resume_goes_back_to_private_when_the_rest_does_not_arrive(two_files, broken, no_community):
+    api = PartialApi(two_files, {"a.txt"}, **broken)
+    with pytest.raises((OSError, release.NotApproved)):
+        release.resume(two_files, "me/data", "me/data", api)
+    assert api.private is True
+
+
 @pytest.mark.parametrize("lang", ["ja", "en"])
 def test_card_shows_models_as_a_readable_list(lang):
     stats = {"events": dict.fromkeys(("backchannel", "barge_in", "tool_call", "tool_error", "quiet", "small_talk"), 1),
