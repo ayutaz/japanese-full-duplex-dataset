@@ -5,7 +5,8 @@ type: software
 authors:
   - alias: ayutaz
 license: Apache-2.0
-version: 0.2.0
+version: 0.3.0
+date-released: 2027-01-02
 repository-code: "https://github.com/ayutaz/japanese-full-duplex-dataset"
 references:
   - type: data

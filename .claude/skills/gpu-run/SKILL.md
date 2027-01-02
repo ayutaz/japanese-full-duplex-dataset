@@ -5,6 +5,8 @@ description: CloudRift などの GPU サーバーで翻訳ジョブを準備・�
 
 # GPU サーバーでの実行
 
+下の順番はテキスト版の翻訳のもの。音声版の作成は `docs/speech.md` の手順（`scripts/speech_setup.sh`、`speech_run.sh`、`speech_all.sh`）で行い、承認と終了時の報告は同じ決まりに従う。
+
 手順の詳細は `docs/cloudrift.md`。操作は必ず `scripts/remote` を使う（uv 経由で起動するので、`python3` を付けずそのまま実行する）。
 
 ## 始める前に

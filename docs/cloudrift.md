@@ -1,11 +1,13 @@
 # Mac から CloudRift を操作する
 
+テキスト版の翻訳と、音声版の作成に使った手順です。音声版の環境とコマンドは [speech.md](speech.md) にあります。
+
 ## 1. 必要な VM
 
 | 項目 | 必要量 | 理由 |
 |---|---|---|
-| GPU | RTX PRO 6000 96GB × 1 | Gemma 4 31B の BF16 が 62.6GB。48GB では Lumen と Qingqiu だけ実行可能 |
-| ディスク | 300GB 以上 | 重み 3 モデルで約 111GB、環境、データ |
+| GPU | RTX PRO 6000 96GB × 1 | Gemma 4 31B の BF16 が 62.6GB。48GB では Lumen と Qingqiu だけ実行可能。音声版も同じ機種で作成した |
+| ディスク | 300GB 以上 | 重み（比較用を含む 3 モデルで約 111GB）、環境、データ。音声版の全会話は約 41GB |
 | RAM | 64GB 以上 | 重みの読み込み |
 | OS | Ubuntu 24.04 | |
 | NVIDIA ドライバ | 580 以降（open kernel module） | lock した torch 2.14.0 が CUDA 13.0 系。PRO 6000 は open 版が必要 |
@@ -16,7 +18,7 @@
 
 ### 知っておくこと
 - この拠点は永続ボリュームの対応表示がありません（`volume_types` が空）。**VM を終了するとデータは消える**前提で、
-  途中状態をこまめに退避します。
+  途中状態をこまめに退避します。終了する前に、必要なファイルをすべて取得し、ハッシュを照合してください。
 - 永続ボリュームを使える場合も、[残高が尽きると削除されます](https://docs.cloudrift.ai/features/volumes)。
 - [ジョブを止めても VM の課金は続きます](https://docs.cloudrift.ai/features/billing)。一時停止中も同じです。
 - VM の作成・停止・終了は、このプログラムからは行いません。
@@ -28,7 +30,7 @@
 ```
 Host cloudrift-jfd
   HostName <VM の IP>
-  Port 22
+  Port <SSH のポート。22 以外が割り当てられることもある>
   User <OS ユーザー（例: riftuser）>
   IdentityFile ~/.ssh/<秘密鍵のファイル名>
   IdentitiesOnly yes
@@ -63,13 +65,13 @@ scripts/remote sync         # 許可リストのコードだけを送る（.env�
 scripts/remote bootstrap    # uv.lock どおりに環境を作り、サーバー上でもテストする
 
 scripts/remote run prep -- sh -c "jfd download && jfd prepare"
-scripts/remote run smoke-lumen -- jfd translate --model qwen-mt-lumen --run {run} \
+scripts/remote run smoke -- jfd translate --model gemma-4-31b-it --run {run} \
     --split validation --limit 3 --max-hours 0.5
-scripts/remote status smoke-lumen
-scripts/remote logs smoke-lumen
-scripts/remote pull smoke-lumen                 # 集計だけ
-scripts/remote pull smoke-lumen --checkpoint    # 途中状態も退避
-scripts/remote stop smoke-lumen                 # このジョブだけを止める
+scripts/remote status smoke
+scripts/remote logs smoke
+scripts/remote pull smoke                 # 集計だけ
+scripts/remote pull smoke --checkpoint    # 途中状態も退避
+scripts/remote stop smoke                 # このジョブだけを止める
 ```
 
 ジョブは tmux で動くので、Mac がスリープしても続きます。同時に動かせるのは 1 つだけです。
@@ -78,7 +80,7 @@ scripts/remote stop smoke-lumen                 # このジョブだけを止め
 ### 中断から再開する
 
 ```bash
-scripts/remote run full-2 --resume full-1 -- jfd translate --model qwen-mt-lumen --run {run} --max-hours 4
+scripts/remote run full-2 --resume full-1 -- jfd translate --model gemma-4-31b-it --run {run} --max-hours 4
 ```
 
 VM を作り直した場合は、先に `scripts/remote sync`、`bootstrap`、`run prep`、`scripts/remote restore full-1` を実行します。

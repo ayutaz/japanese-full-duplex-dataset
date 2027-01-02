@@ -13,6 +13,20 @@ JOSIE Labs とは無関係の非公式プロジェクトです。原典の英語
 > - テキスト版 v1.1: [tts-dataset/JOSIE-Live-Japanese-Text](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Text) — 全 3,064 会話を Gemma 4 31B（量子化なし）で翻訳
 > - 音声版 v1.0: [tts-dataset/JOSIE-Live-Japanese-Speech](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Speech) — 同じ会話の日本語の合成音声 597.5 時間（24kHz ステレオ、話者ごとに別チャンネル、語の時刻つき）
 
+## 公開データを使う
+
+どちらのページでも、利用を申請して承認されるとダウンロードできます。先に `hf auth login` でログインします。
+
+```python
+from datasets import load_dataset  # 音声版は pip install "datasets[audio]"
+
+text = load_dataset("tts-dataset/JOSIE-Live-Japanese-Text", split="validation")
+speech = load_dataset("tts-dataset/JOSIE-Live-Japanese-Speech", split="validation", streaming=True)  # 全体は 40.3GB
+audio = next(iter(speech))["audio"].get_all_samples()  # audio.data は (2, サンプル数)。0 = 助手、1 = ユーザー
+```
+
+同じ会話は、両方の版で `conversation_id` と分割（train / validation / test）が同じです。
+
 ## 対象データ
 
 原典（revision `39f5397514e2`）を再集計した値です。会話数とイベント件数は、すべて原典カードの記載と一致しました。
@@ -28,7 +42,7 @@ JOSIE Labs とは無関係の非公式プロジェクトです。原典の英語
 | 待機中雑談 | 163 |
 | 分割 | train 2,864 / validation 100 / test 100 |
 
-作成するデータの 1 発話のイメージ（自作の例）:
+テキスト版の 1 発話のイメージ（自作の例）:
 
 ```json
 {"speaker": "user",
@@ -38,7 +52,7 @@ JOSIE Labs とは無関係の非公式プロジェクトです。原典の英語
  "anchor_prefix_ja": "昨日、仕事をクビになって。", "anchor_end_char_ja": 13}
 ```
 
-## しくみ
+## しくみ（テキスト版）
 
 ```
 原典のテキスト取得（全ファイルをハッシュ照合、音声は取得しない）
@@ -111,8 +125,10 @@ Claude Code を使わなくても、すべての処理は上のコマンドだ�
 
 ## 文書
 
-- [docs/schema.md](docs/schema.md) — 公開データの項目（テキスト版）
+- [docs/schema.md](docs/schema.md) — 公開データの項目（テキスト版・音声版）
 - [docs/speech.md](docs/speech.md) — 音声版の作り方と検査の結果
+- [docs/STATUS.md](docs/STATUS.md) — 進捗、分かっている弱点、残りの作業
+- [docs/cloudrift.md](docs/cloudrift.md) — Mac から GPU サーバーを操作する手順
 - [docs/licensing.md](docs/licensing.md) — 原典・モデル・コードの権利
 - [docs/comparison.md](docs/comparison.md) — モデル比較の方法と結果
 - [docs/source-stats.json](docs/source-stats.json) — 原典の再集計結果

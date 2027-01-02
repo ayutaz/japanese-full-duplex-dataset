@@ -1,5 +1,7 @@
 # 日本語音声版の作り方
 
+公開先: [tts-dataset/JOSIE-Live-Japanese-Speech](https://huggingface.co/datasets/tts-dataset/JOSIE-Live-Japanese-Speech)（v1.0、2027-01-02、手動承認制）。項目の説明は [schema.md](schema.md#音声版)。
+
 テキスト版（v1.1）の訳文を Irodori-TTS で読み上げ、原典と同じ 2 チャンネル（左: 助手、右: ユーザー）の会話に組み立てる。
 
 ## 方針
@@ -59,7 +61,7 @@ RTX PRO 6000 1 台、42.5 分、約 $1.4。結果は Mac の `data/tts/pilot100/
 | 声の一貫性 | 固定した声との類似の中央値 0.98。外れた 4 件はすべて uM10 で、声を作り直して解消（79 発話で最小 0.92） |
 | 速度 | 生成は実時間の 217 倍。検査は 1,079 単位（約 5.8 時間分）を 87 秒 |
 
-uM10 を作り直したのは試作のあとなので、`pilot100` の uM10 の会話は古い声のまま。全件作成では全会話を作り直す。
+uM10 を作り直したのは試作のあとなので、`pilot100` の uM10 の会話は古い声のまま。全件作成では全会話を作り直した。
 
 ## 全 3,064 会話（2027-01-01〜02、音声版 v1）
 
@@ -83,7 +85,7 @@ uM10 を作り直したのは試作のあとなので、`pilot100` の uM10 の�
 ## 公開
 
 公開先は `tts-dataset/JOSIE-Live-Japanese-Speech`（手動承認制、コミュニティは無効）。形式は音声を埋め込んだ Parquet で、
-1 行 = 1 会話。項目の説明は Dataset Card（`src/jfd/data/speech_card_*.md`）にある。
+1 行 = 1 会話。Dataset Card の本文は `src/jfd/data/speech_card_*.md` にあり、件数は `check` が埋める。
 
 ```bash
 uv run python -m jfd.speech.release write <配布フォルダ> --work data/tts/full_v1 --text data/release/v1.1 --text-revision <テキスト版の revision>
@@ -97,4 +99,5 @@ uv run python -m jfd.speech.release upload <配布フォルダ> --tag v1.0 --con
 無料の組織では、非公開データは合計 100GB まで。`upload` がこの上限で止まったら、承認を得てから `upload` を `resume` に変えて実行する。
 手動承認とコミュニティ無効を先に設定し、公開してから足りないファイルだけを送る。失敗したら非公開に戻す。
 
-2027-01-02 に v1.0 を公開した（revision `10681adb3286`）。
+2027-01-02 に v1.0 を公開した（revision `10681adb3286`）。全 86 ファイルのハッシュが手元と一致し、ログインなしでは音声を取れず、
+承認済みのログインでは 3 つの分割の先頭を `datasets` で読めることを確かめた。

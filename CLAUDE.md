@@ -1,6 +1,6 @@
 # japanese-full-duplex-dataset
 
-JOSIE-Live-0-Duplex-422H の英日対訳テキスト版を作る。報告と文書は日本語。進捗と次の作業は `docs/STATUS.md`。
+JOSIE-Live-0-Duplex-422H の英日対訳テキスト版と、その訳文から合成した日本語音声版を作る（どちらも公開済み）。音声版は `docs/speech.md`。報告と文書は日本語。進捗と次の作業は `docs/STATUS.md`。
 
 ## 守ること
 - 翻訳と訳文の修正は、GPU サーバー上の公開重みモデルだけで行う。Claude Code で訳文を作らない（`docs/licensing.md`）。
